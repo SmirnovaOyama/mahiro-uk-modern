@@ -18,7 +18,7 @@ import type { Env } from './env.ts';
 import { HttpError, ids, json, optionalTime, readJson, str } from './http.ts';
 import * as media from './media.ts';
 import { anyStale, withPreviews } from './previews.ts';
-import { articlePage, collectionPage, feed, friendsPage, notFound, projectsPage, respond, sitemap, writingIndex } from './pages.ts';
+import { articlePage, collectionPage, feed, friendsPage, notFound, places, projectsPage, respond, sitemap, writingIndex } from './pages.ts';
 
 const route = (path: string, pattern: string): Record<string, string> | null => {
     const want = pattern.split('/');
@@ -57,6 +57,10 @@ async function api(request: Request, env: Env, url: URL): Promise<Response> {
     if (path === '/api/session' && method === 'POST') {
         const { password } = await readJson<{ password?: unknown }>(request);
         if (!env.ADMIN_PASSWORD) throw new HttpError(503, 'No password is set. Add ADMIN_PASSWORD to the Worker’s secrets.');
+        // A handful of tries a minute from one address, however many are sent at once.
+        const from = request.headers.get('cf-connecting-ip') ?? 'unknown';
+        if (env.LOGIN_LIMITER && !(await env.LOGIN_LIMITER.limit({ key: from })).success)
+            throw new HttpError(429, 'Too many tries. Wait a minute, then try again.', 'password');
         if (!(await checkPassword(str(password ?? '', 'password', 1000), env))) {
             // A pause makes guessing slow.
             await new Promise(r => setTimeout(r, 800));
@@ -67,6 +71,9 @@ async function api(request: Request, env: Env, url: URL): Promise<Response> {
     if (path === '/api/session' && method === 'DELETE') {
         return json({ signedIn: false }, 200, { 'set-cookie': clearCookie(url) });
     }
+
+    // Open to anyone: which of the pages that come and go exist, so the home page links only to those.
+    if (path === '/api/places' && method === 'GET') return json(await places(env));
 
     if (!(await isSignedIn(request, env))) throw new HttpError(401, 'Sign in first.');
 

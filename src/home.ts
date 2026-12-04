@@ -205,6 +205,9 @@ function unfold(name: string, from: HTMLElement): void {
     transition(text, render, origin);
     // Keep the reader's place: the next thing to open, or the phrase that just did.
     const span = text.querySelector<HTMLElement>(`[data-node="${name}"]`);
+    // Said aloud once, as it stands now; the clock inside it changes in silence from here on.
+    const said = document.getElementById('said');
+    if (said) said.textContent = span?.textContent ?? '';
     (span?.querySelector<HTMLElement>('button.fold') ?? span)?.focus({ preventScroll: true });
 }
 
@@ -300,7 +303,20 @@ export function mountHome(): () => void {
     );
     leaveGo.addEventListener('click', () => closeLeave(false));
     $('leave-stay').addEventListener('click', () => closeLeave());
-    document.addEventListener('keydown', event => event.key === 'Escape' && closeLeave(), { signal });
+    document.addEventListener(
+        'keydown',
+        event => {
+            if (leave.hidden) return;
+            if (event.key === 'Escape') return closeLeave();
+            if (event.key !== 'Tab') return;
+            // Tab stays between the card's two buttons until it is answered or put away.
+            const stops = [leaveGo, $('leave-stay')];
+            const at = stops.indexOf(document.activeElement as HTMLElement);
+            event.preventDefault();
+            stops[(at + (event.shiftKey ? stops.length - 1 : 1)) % stops.length]!.focus({ preventScroll: true });
+        },
+        { signal },
+    );
     addEventListener('scroll', () => closeLeave(false), { passive: true, signal });
     addEventListener('resize', () => closeLeave(false), { signal });
 
@@ -314,6 +330,27 @@ export function mountHome(): () => void {
     const gh = $<HTMLAnchorElement>('gh');
     gh.href = config.github;
     gh.innerHTML = githubMark('', 18);
+
+    // Friends is only a page once someone is on it, so the way there waits until it answers.
+    const friends = $<HTMLAnchorElement>('friends');
+    const remembered = (() => {
+        try {
+            return sessionStorage.getItem('has-friends');
+        } catch {
+            return null;
+        }
+    })();
+    if (remembered !== null) friends.hidden = remembered !== '1';
+    else
+        void fetch('/api/places', { signal })
+            .then((res): Promise<{ friends?: boolean }> => (res.ok ? res.json() : Promise.resolve({})))
+            .then(places => {
+                friends.hidden = !places.friends;
+                try {
+                    sessionStorage.setItem('has-friends', places.friends ? '1' : '0');
+                } catch {}
+            })
+            .catch(() => {});
 
     const controls = document.querySelector<HTMLElement>('.controls');
     const icp = document.createElement('a');

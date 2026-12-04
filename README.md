@@ -30,6 +30,7 @@ cp .dev.vars.example .dev.vars   # the editor's password for local use; never co
 npm run dev        # http://localhost:4173, with the Worker and a local database
 npm run build      # type-checks the pages and the Worker, then writes dist/
 npm run preview    # serves the built site and Worker locally
+npm test           # the checks in tests/
 ```
 
 `npm run dev` applies any new database migrations to the local database first (`npm run db:migrate:local`). The local database lives in `.wrangler/`.
@@ -48,14 +49,21 @@ Besides the sentence, the site publishes articles, written in markdown.
 - **Collections** are articles in reading order: drag a row to move it, or use ⌥↑ and ⌥↓ (on a phone, the arrows beside it). Readers see only the published ones.
 - **Friends** are a name, an address and a line about each, typed straight into the list and saved as you go; Enter moves down the row and on to a new one. Readers find them at `/friends`, and the blog's header links there once someone's on it. An address that doesn't work yet shows in red and stays off the page.
 
+- **Pictures** are measured in the editor before they go up, and one with a side over 2400 pixels is redrawn at that size. The size is kept in the picture's address (`…-1600x900.webp`), so the reading page leaves the right room for it before it loads. Pictures uploaded earlier keep their old addresses and work as before.
+- **Languages.** A page says which language it is in (`lang`), told from its own letters: English, Chinese, Japanese or Russian ([`src/shared/lang.ts`](src/shared/lang.ts)). A Russian title makes an address in Latin letters, as a Chinese one does in pinyin.
+- **While reading**, the article's title stays in the frozen header once its heading has scrolled away, followed by the section being read.
+- **The feed** carries whole articles up to 40,000 characters of HTML; a longer one goes as its summary and a link.
+
 - **Moving between pages** (the sentence, the blog, pieces in the editor), the old page drifts and goes out of focus while the new one settles and comes into focus, opacity, blur and movement each on their own curve ([`src/styles/motion.css`](src/styles/motion.css)). Going deeper or to the next part comes in from the right, going back from the left. It uses the browser's view transitions, so browsers without them simply change page, and it is off for anyone who asks for less motion.
 - **Right-click** brings up a small menu of what fits where you clicked: formatting and pictures in the text, open, preview, copy link or delete on an article in the list, moving a row in a collection, and on reading pages a link to the page or the section you're in, the parts either side and the theme. Links, pictures and selected words keep the browser's own menu, and so does a right-click with Shift held, a second right-click, or a long press on a phone.
 
-Signing in sets a signed, HttpOnly, SameSite=Strict cookie that lasts 30 days. Setting or changing `SESSION_SECRET` signs every session out.
+Signing in sets a signed, HttpOnly, SameSite=Strict cookie that lasts 30 days. Tries at the password are counted by address, five a minute (the `LOGIN_LIMITER` rate limit in [`wrangler.jsonc`](wrangler.jsonc)). Setting or changing `SESSION_SECRET` signs every session out.
 
 ## Deploying
 
 The site is deployed on Cloudflare as a Worker with static assets, a D1 database for the writing and an R2 bucket for its pictures. Static files (the sentence, the editor's page, pictures) are served directly; only the paths listed in `run_worker_first` in [`wrangler.jsonc`](wrangler.jsonc) reach the Worker ([`worker/index.ts`](worker/index.ts)).
+
+Files served directly get their headers from [`public/_headers`](public/_headers): built scripts and styles, whose names carry a hash, are kept by browsers for a year, and every page refuses to be framed.
 
 The database (`mahiro-uk-writing`) and picture bucket (`mahiro-uk-media`) already exist, with their ids in `wrangler.jsonc`; pull-request previews built by Workers Builds (`wrangler preview`) use a separate pair, `mahiro-uk-writing-preview` and `mahiro-uk-media-preview`, so a preview never touches the live site. The one thing left to do once is the editor's password:
 
@@ -135,7 +143,8 @@ src/home.ts           builds the sentence, the bottom hint, the leaving-the-site
 src/reading.ts        the reading pages' theme switch and right-click menu
 src/theme.ts          the light/dark switch, shared by every page
 src/admin/            the editor: sign-in, lists, the article, collection and friends editors, autosave
-src/shared/           markdown rendering and the API's types, shared by the editor and the Worker
+src/shared/           markdown rendering, the API's types, languages and the sentence as plain HTML, shared by the editor, the Worker and the build
+tests/                the checks `npm test` runs
 worker/               the Worker: routes, sign-in, database queries, pictures, reading pages, the feed and the sitemap
 migrations/           the D1 database's tables
 src/i18n.ts           every word on the page

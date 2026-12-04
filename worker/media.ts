@@ -2,6 +2,7 @@
 // they are; each gets a name nobody can guess and is served at /media/<name>
 // forever, so readers' browsers can keep it without asking again.
 import type { Env } from './env.ts';
+import { MEDIA_KEY } from '../src/shared/media.ts';
 import { HttpError, json } from './http.ts';
 
 const TYPES: Record<string, string> = {
@@ -24,14 +25,21 @@ export async function upload(request: Request, env: Env): Promise<Response> {
     if (!bytes.byteLength) throw new HttpError(400, 'That picture is empty.');
     if (bytes.byteLength > MAX_BYTES) throw new HttpError(413, 'That picture is over 20 MB.');
 
+    // The size the editor measured, kept in the name so a page can leave room for the picture.
+    const query = new URL(request.url).searchParams;
+    const side = (name: string): number => {
+        const n = Number(query.get(name));
+        return Number.isInteger(n) && n > 0 && n < 100_000 ? n : 0;
+    };
+    const [w, h] = [side('w'), side('h')];
     const month = new Date().toISOString().slice(0, 7);
-    const key = `${month}/${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}.${ext}`;
+    const key = `${month}/${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}${w && h ? `-${w}x${h}` : ''}.${ext}`;
     await env.MEDIA.put(key, bytes, { httpMetadata: { contentType: type } });
     return json({ url: `/media/${key}` }, 201);
 }
 
 export async function serve(request: Request, env: Env, key: string): Promise<Response> {
-    if (!/^\d{4}-\d{2}\/[a-f0-9]{16}\.[a-z]+$/.test(key)) return new Response('Not found', { status: 404 });
+    if (!MEDIA_KEY.test(key)) return new Response('Not found', { status: 404 });
     const object = await env.MEDIA.get(key, { onlyIf: request.headers });
     if (!object) return new Response('Not found', { status: 404 });
     const headers = new Headers();

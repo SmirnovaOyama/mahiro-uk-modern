@@ -1,6 +1,7 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { cloudflare } from '@cloudflare/vite-plugin';
 import { defineConfig, type Plugin } from 'vite';
+import { foldedSentence, unfoldedSentence } from './src/shared/sentence.ts';
 
 /**
  * KaTeX's stylesheet and fonts, copied to public/vendor/katex at a fixed
@@ -23,11 +24,23 @@ function katexAssets(): Plugin {
     };
 }
 
+/**
+ * Writes the sentence into index.html, folded as home.ts first draws it and,
+ * for readers without scripts, opened out. The page then says something
+ * before its script runs, and to crawlers and link previews that never run it.
+ */
+function sentenceInPage(): Plugin {
+    return {
+        name: 'sentence-in-page',
+        transformIndexHtml: html => html.replace('<!--sentence-unfolded-->', unfoldedSentence()).replace('<!--sentence-->', foldedSentence()),
+    };
+}
+
 export default defineConfig({
     // Absolute asset paths: reading pages live a folder or two deep (/writing/…).
     base: '/',
     // Runs worker/index.ts inside Vite in development, with a local D1 database.
-    plugins: [katexAssets(), cloudflare()],
+    plugins: [katexAssets(), sentenceInPage(), cloudflare()],
     environments: {
         // The pages; the Worker is its own environment, built from wrangler.jsonc's `main`.
         client: {

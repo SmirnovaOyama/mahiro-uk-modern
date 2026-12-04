@@ -363,6 +363,57 @@ function followContents(): () => void {
 }
 
 /** Sets a reading page up; returns how to take it down. */
+/**
+ * Freezes the article's title in the header once its heading has scrolled
+ * under it, with the section being read after it, so a long piece always says
+ * what it is and where in it the reader has got to. Away from an article the
+ * header is left as it was.
+ */
+function followTitle(): () => void {
+    const top = document.querySelector<HTMLElement>('.reading-top');
+    const here = document.getElementById('here');
+    const title = document.querySelector<HTMLElement>('.article .page-title');
+    if (!top || !here || !title) return () => {};
+    const headings = [...document.querySelectorAll<HTMLElement>('.article .prose :is(h2, h3)[id]')].filter(h => !h.closest('.footnotes'));
+    const words = (h: HTMLElement): string => {
+        const copy = h.cloneNode(true) as HTMLElement;
+        copy.querySelectorAll('.anchor').forEach(a => a.remove());
+        return copy.textContent?.trim() ?? '';
+    };
+    const name = document.createElement('span');
+    name.className = 'here-title';
+    name.textContent = title.textContent?.trim() ?? '';
+    const section = document.createElement('span');
+    section.className = 'here-section';
+    here.replaceChildren(name, section);
+    if (title.lang) here.lang = title.lang;
+
+    let queued = false;
+    const update = (): void => {
+        queued = false;
+        const edge = top.getBoundingClientRect().bottom;
+        top.classList.toggle('has-here', title.getBoundingClientRect().bottom < edge - 8);
+        // The section whose heading has passed under the header, plus the step a jump to it leaves.
+        const at = headings.filter(h => h.getBoundingClientRect().top <= edge + 32).at(-1);
+        const text = at ? words(at) : '';
+        if (section.textContent !== text) section.textContent = text;
+    };
+    const onScroll = (): void => {
+        if (queued) return;
+        queued = true;
+        requestAnimationFrame(update);
+    };
+    update();
+    addEventListener('scroll', onScroll, { passive: true });
+    addEventListener('resize', onScroll);
+    return () => {
+        removeEventListener('scroll', onScroll);
+        removeEventListener('resize', onScroll);
+        top.classList.remove('has-here');
+        here.replaceChildren();
+    };
+}
+
 export function mountReading(): () => void {
     const diagrams = document.querySelectorAll<HTMLElement>('.prose pre > code.language-mermaid');
     let diagramTheme: Theme | undefined;
@@ -415,6 +466,7 @@ export function mountReading(): () => void {
     });
 
     const unContents = followContents();
+    const unTitle = followTitle();
     const unNav = foldNav();
 
     return () => {
@@ -423,5 +475,6 @@ export function mountReading(): () => void {
         unMenu();
         unTheme();
         unContents();
+        unTitle();
     };
 }

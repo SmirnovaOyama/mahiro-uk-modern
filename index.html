@@ -67,6 +67,7 @@
     <body>
         <header class="top">
             <a class="btn-ghost" href="/writing">Blog</a>
+            <a class="btn-ghost" id="friends" href="/friends" hidden>Friends</a>
             <a class="btn-ghost" href="/projects">Projects</a>
             <a class="btn-ghost" id="tdor"></a>
             <a class="btn-ghost btn-icon" id="gh" rel="me noopener" aria-label="GitHub"></a>
@@ -75,14 +76,26 @@
 
         <main>
             <h1 class="sr-only">Smirnova Anya</h1>
-            <p class="text" id="text" aria-live="polite" tabindex="-1"></p>
+            <!-- The folded sentence is written in here when the site is built (vite.config.ts); home.ts draws over it. -->
+            <p class="text" id="text" tabindex="-1"><!--sentence--></p>
+            <!-- What a screen reader hears when a phrase opens: the new words only, never the clock. -->
+            <p class="sr-only" id="said" aria-live="polite"></p>
+            <noscript>
+                <style>
+                    #text,
+                    .controls {
+                        display: none;
+                    }
+                </style>
+                <p class="text"><!--sentence-unfolded--></p>
+            </noscript>
         </main>
 
         <div class="controls">
             <p class="hint"><span class="hint-icon" id="hint-icon"></span><span id="hint"></span></p>
         </div>
 
-        <div class="leave" id="leave" role="dialog" aria-labelledby="leave-text" hidden>
+        <div class="leave" id="leave" role="dialog" aria-modal="true" aria-labelledby="leave-text" hidden>
             <p id="leave-text"></p>
             <div class="leave-actions">
                 <a class="btn-tonal" id="leave-go" target="_blank" rel="noopener"></a>
