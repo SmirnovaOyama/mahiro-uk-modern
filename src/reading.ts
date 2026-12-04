@@ -362,11 +362,9 @@ function followContents(): () => void {
     };
 }
 
-/** Sets a reading page up; returns how to take it down. */
 /**
  * Freezes the article's title in the header once its heading has scrolled
- * under it, with the section being read after it, so a long piece always says
- * what it is and where in it the reader has got to. Away from an article the
+ * under it, so a long piece always says what it is. Away from an article the
  * header is left as it was.
  */
 function followTitle(): () => void {
@@ -374,29 +372,13 @@ function followTitle(): () => void {
     const here = document.getElementById('here');
     const title = document.querySelector<HTMLElement>('.article .page-title');
     if (!top || !here || !title) return () => {};
-    const headings = [...document.querySelectorAll<HTMLElement>('.article .prose :is(h2, h3)[id]')].filter(h => !h.closest('.footnotes'));
-    const words = (h: HTMLElement): string => {
-        const copy = h.cloneNode(true) as HTMLElement;
-        copy.querySelectorAll('.anchor').forEach(a => a.remove());
-        return copy.textContent?.trim() ?? '';
-    };
-    const name = document.createElement('span');
-    name.className = 'here-title';
-    name.textContent = title.textContent?.trim() ?? '';
-    const section = document.createElement('span');
-    section.className = 'here-section';
-    here.replaceChildren(name, section);
+    here.textContent = title.textContent?.trim() ?? '';
     if (title.lang) here.lang = title.lang;
 
     let queued = false;
     const update = (): void => {
         queued = false;
-        const edge = top.getBoundingClientRect().bottom;
-        top.classList.toggle('has-here', title.getBoundingClientRect().bottom < edge - 8);
-        // The section whose heading has passed under the header, plus the step a jump to it leaves.
-        const at = headings.filter(h => h.getBoundingClientRect().top <= edge + 32).at(-1);
-        const text = at ? words(at) : '';
-        if (section.textContent !== text) section.textContent = text;
+        top.classList.toggle('has-here', title.getBoundingClientRect().bottom < top.getBoundingClientRect().bottom - 8);
     };
     const onScroll = (): void => {
         if (queued) return;
@@ -410,10 +392,76 @@ function followTitle(): () => void {
         removeEventListener('scroll', onScroll);
         removeEventListener('resize', onScroll);
         top.classList.remove('has-here');
-        here.replaceChildren();
+        here.textContent = '';
     };
 }
 
+/**
+ * Freezes each section's heading under the header while its section is read.
+ * The headings themselves scroll as ever (the contents list measures them);
+ * what stays is a copy, set in the same type on the same line, which takes a
+ * heading's place the moment it reaches the header, so the heading seems to
+ * stop there. The next heading pushes it up and out as it arrives, then stops
+ * in its turn. Past the end of the article, or back above the first heading,
+ * nothing is frozen.
+ */
+function freezeHeadings(): () => void {
+    const bar = document.getElementById('section');
+    const prose = document.querySelector<HTMLElement>('.article .prose');
+    if (!bar || !prose) return () => {};
+    const headings = [...prose.querySelectorAll<HTMLElement>(':is(h2, h3)[id]')].filter(h => !h.closest('.footnotes'));
+    if (!headings.length) return () => {};
+    const line = document.createElement('span');
+    line.className = 'frozen-line';
+    bar.replaceChildren(line);
+
+    let shown: HTMLElement | null = null;
+    const show = (h: HTMLElement | null): void => {
+        if (h === shown) return;
+        shown = h;
+        bar.classList.toggle('is-on', Boolean(h));
+        if (!h) return;
+        const copy = h.cloneNode(true) as HTMLElement;
+        copy.querySelectorAll('.anchor').forEach(a => a.remove());
+        copy.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
+        line.replaceChildren(...copy.childNodes);
+        line.dataset.level = h.tagName.toLowerCase();
+    };
+
+    let queued = false;
+    const update = (): void => {
+        queued = false;
+        bar.style.transform = '';
+        // Where a frozen heading's words begin: the copy's own first line.
+        const rest = bar.getBoundingClientRect().top + parseFloat(getComputedStyle(bar).paddingTop);
+        const at = headings.findLastIndex(h => h.getBoundingClientRect().top <= rest + 0.5);
+        const current = at >= 0 && prose.getBoundingClientRect().bottom > rest ? headings[at]! : null;
+        show(current);
+        if (!current) return;
+        // The next heading, or the end of the article, pushes the frozen one up and out.
+        const box = bar.getBoundingClientRect();
+        const coming = headings[at + 1]?.getBoundingClientRect().top ?? prose.getBoundingClientRect().bottom;
+        const push = Math.min(0, coming - (rest + line.getBoundingClientRect().height + 4));
+        if (push < 0) bar.style.transform = `translateY(${Math.max(push, -box.height).toFixed(1)}px)`;
+    };
+    const onScroll = (): void => {
+        if (queued) return;
+        queued = true;
+        requestAnimationFrame(update);
+    };
+    update();
+    addEventListener('scroll', onScroll, { passive: true });
+    addEventListener('resize', onScroll);
+    return () => {
+        removeEventListener('scroll', onScroll);
+        removeEventListener('resize', onScroll);
+        bar.classList.remove('is-on');
+        bar.style.transform = '';
+        bar.replaceChildren();
+    };
+}
+
+/** Sets a reading page up; returns how to take it down. */
 export function mountReading(): () => void {
     const diagrams = document.querySelectorAll<HTMLElement>('.prose pre > code.language-mermaid');
     let diagramTheme: Theme | undefined;
@@ -467,6 +515,7 @@ export function mountReading(): () => void {
 
     const unContents = followContents();
     const unTitle = followTitle();
+    const unFrozen = freezeHeadings();
     const unNav = foldNav();
 
     return () => {
@@ -476,5 +525,6 @@ export function mountReading(): () => void {
         unTheme();
         unContents();
         unTitle();
+        unFrozen();
     };
 }

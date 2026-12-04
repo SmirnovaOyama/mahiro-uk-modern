@@ -51,7 +51,7 @@ Besides the sentence, the site publishes articles, written in markdown.
 
 - **Pictures** are measured in the editor before they go up, and one with a side over 2400 pixels is redrawn at that size. The size is kept in the picture's address (`…-1600x900.webp`), so the reading page leaves the right room for it before it loads. Pictures uploaded earlier keep their old addresses and work as before.
 - **Languages.** A page says which language it is in (`lang`), told from its own letters: English, Chinese, Japanese or Russian ([`src/shared/lang.ts`](src/shared/lang.ts)). A Russian title makes an address in Latin letters, as a Chinese one does in pinyin.
-- **While reading**, the article's title stays in the frozen header once its heading has scrolled away, followed by the section being read.
+- **While reading**, the article's title stays in the frozen header once its heading has scrolled away, and each section's heading freezes under the header while its section is read, until the next one pushes it out.
 - **The feed** carries whole articles up to 40,000 characters of HTML; a longer one goes as its summary and a link.
 
 - **Moving between pages** (the sentence, the blog, pieces in the editor), the old page drifts and goes out of focus while the new one settles and comes into focus, opacity, blur and movement each on their own curve ([`src/styles/motion.css`](src/styles/motion.css)). Going deeper or to the next part comes in from the right, going back from the left. It uses the browser's view transitions, so browsers without them simply change page, and it is off for anyone who asks for less motion.
