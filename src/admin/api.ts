@@ -1,3 +1,4 @@
+import { fitPicture } from './picture.ts';
 import type { ApiError, Article, ArticleSummary, ArticleUpdate, Collection, CollectionSummary, CollectionUpdate, Friend, Project } from '../shared/api.ts';
 
 export class ApiFailure extends Error {
@@ -51,7 +52,11 @@ export const api = {
     setCard: (id: number, card: string) => call<{ card: string }>('PUT', `/api/articles/${id}/card`, { card }),
     setArticleCollections: (id: number, collectionIds: number[]) => call<Article>('PUT', `/api/articles/${id}/collections`, { collectionIds }),
 
-    upload: (file: Blob) => call<{ url: string }>('POST', '/api/media', file),
+    /** Sends a picture, measured first and, if it is far larger than a screen, brought down to size. */
+    upload: async (file: Blob) => {
+        const { blob, width, height } = await fitPicture(file);
+        return call<{ url: string }>('POST', width && height ? `/api/media?w=${width}&h=${height}` : '/api/media', blob);
+    },
 
     collections: () => call<CollectionSummary[]>('GET', '/api/collections'),
     collection: (id: number) => call<Collection>('GET', `/api/collections/${id}`),

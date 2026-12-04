@@ -3,8 +3,9 @@
 import config from '../src/config.ts';
 import { githubMark, gitlabMark, icon } from '../src/icons.ts';
 import katex from 'katex';
-import { escapeHtml as esc, hasHan, hasMath, renderMarkdown } from '../src/shared/markdown.ts';
+import { escapeHtml as esc, hasMath, renderMarkdown } from '../src/shared/markdown.ts';
 import type { Friend, Project, ProjectLink } from '../src/shared/api.ts';
+import { detectLang, proseOf, type TextLang } from '../src/shared/lang.ts';
 import { KIND_LABEL, linkPlace } from '../src/shared/links.ts';
 import { avatarSrc, friendHref, hostOf } from '../src/shared/friends.ts';
 
@@ -27,6 +28,8 @@ export interface Page {
     modified?: number;
     /** Its own link preview picture, instead of the site's; made absolute against the request. */
     image?: string;
+    /** The language it is written in; told from its title and description when left out. */
+    lang?: TextLang;
     /** Holds LaTeX, so it needs the math styles. */
     math?: boolean;
     /** The parts either side in its collection, so the page knows which way it was turned. */
@@ -48,10 +51,23 @@ const time = (ms: number): string => `<time datetime="${isoDate(ms)}">${formatDa
 const articleHref = (a: LiveListing): string => `/writing/${encodeURIComponent(a.slug)}`;
 
 /** Titles and nothing else, set large and light like the sentence on the home page. */
-const titles = (items: { href: string; title: string }[], ordered = false): string => {
+const titles = (items: { href: string; title: string; note?: string }[], ordered = false): string => {
     const tag = ordered ? 'ol' : 'ul';
-    return `<${tag} class="titles">${items.map(i => `<li><a href="${i.href}">${esc(i.title)}</a></li>`).join('')}</${tag}>`;
+    const noted = items.some(i => i.note);
+    return `<${tag} class="titles${noted ? ' noted' : ''}">${items
+        .map(i => `<li${langAttr(i.title)}><a href="${i.href}">${esc(i.title)}</a>${i.note ?? ''}</li>`)
+        .join('')}</${tag}>`;
 };
+
+/** ` lang="ru"` for a title in another language than the page around it, so it is read in its own voice. */
+const langAttr = (text: string): string => {
+    const lang = detectLang(text);
+    return lang === 'en' ? '' : ` lang="${lang}"`;
+};
+
+/** Under an article's title in a list: when it went out, and what it says it is about. */
+const articleNote = (a: LiveListing): string =>
+    `<span class="title-note">${time(a.publishedAt)}${a.summary?.trim() ? `<span aria-hidden="true"> · </span>${esc(a.summary.trim())}` : ''}</span>`;
 
 export function writingIndex(articles: LiveListing[], collections: LiveCollection[]): Page {
     const series = collections.length
@@ -63,7 +79,7 @@ ${titles(collections.map(c => ({ href: `/collections/${encodeURIComponent(c.slug
         description: 'Writing by Smirnova Anya.',
         path: '/writing',
         main: `<h1 class="sr-only">Anya’s Blog</h1>
-${titles(articles.map(a => ({ href: articleHref(a), title: a.title })))}
+${titles(articles.map(a => ({ href: articleHref(a), title: a.title, note: articleNote(a) })))}
 ${series}`,
     };
 }
@@ -125,6 +141,7 @@ export function articlePage(article: LiveArticle, collections: LiveCollection[],
         path: `/writing/${article.slug}`,
         type: 'article',
         hidden: preview,
+        lang: detectLang(`${article.title} ${article.summary} ${proseOf(article.body ?? '')}`),
         math: hasMath(article.html),
         prev: neighbour(at - 1),
         next: neighbour(at + 1),
@@ -262,12 +279,9 @@ export const notFound = (): Page => ({
     main: '<h1 class="page-title">Not found</h1>',
 });
 
-/** Fills the built page.html. */
-export async function respond(env: Env, request: Request, page: Page): Promise<Response> {
-    const url = new URL(request.url);
-    const [template, friends, projects] = await Promise.all([
-        env.ASSETS.fetch(new URL('/page', url)),
-        // The ways to the friends and projects pages appear once there's something on them.
+/** Which of the pages that come and go exist just now: the ways to them appear once there's something on them. */
+export async function places(env: Env): Promise<{ friends: boolean; projects: boolean }> {
+    const [friends, projects] = await Promise.all([
         env.DB.prepare('SELECT url FROM friends')
             .all<{ url: string }>()
             .then(r => r.results.some(f => friendHref(f.url)))
@@ -277,15 +291,29 @@ export async function respond(env: Env, request: Request, page: Page): Promise<R
             .then(Boolean)
             .catch(() => false),
     ]);
+    return { friends, projects };
+}
+
+/** Sent with every page: nothing else may frame it, re-base its links or post its forms elsewhere. */
+export const SECURITY_HEADERS: Record<string, string> = {
+    'content-security-policy': "frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'",
+    'referrer-policy': 'strict-origin-when-cross-origin',
+    'x-content-type-options': 'nosniff',
+};
+
+/** Fills the built page.html. */
+export async function respond(env: Env, request: Request, page: Page): Promise<Response> {
+    const url = new URL(request.url);
+    const [template, { friends, projects }] = await Promise.all([env.ASSETS.fetch(new URL('/page', url)), places(env)]);
     if (!template.ok) return new Response('The page template is missing. Run `npm run build`.', { status: 500 });
     const canonical = new URL(page.path, url).href;
 
-    const isZh = hasHan(page.title) || hasHan(page.description);
+    const lang = page.lang ?? detectLang(`${page.title} ${page.description}`);
 
     const rewritten = new HTMLRewriter()
         .on('html', {
             element: e => {
-                if (isZh) e.setAttribute('lang', 'zh');
+                if (lang !== 'en') e.setAttribute('lang', lang);
                 if (page.prev) e.setAttribute('data-prev', page.prev);
                 if (page.next) e.setAttribute('data-next', page.next);
             },
@@ -296,7 +324,7 @@ export async function respond(env: Env, request: Request, page: Page): Promise<R
                 const here = (href: string): string => (page.path === href && !page.status ? ' aria-current="page"' : '');
                 const link = (href: string, label: string): string => `<a class="btn-ghost" href="${href}"${here(href)}>${label}</a>`;
                 const tdor = `<a class="btn-ghost" href="${esc(config.tdor.href)}" title="${esc(config.tdor.title)}">${esc(config.tdor.label)}</a>`;
-                e.prepend(link('/writing', 'Writing') + (friends ? link('/friends', 'Friends') : '') + (projects ? link('/projects', 'Projects') : '') + tdor, { html: true });
+                e.prepend(link('/writing', 'Blog') + (friends ? link('/friends', 'Friends') : '') + (projects ? link('/projects', 'Projects') : '') + tdor, { html: true });
             },
         })
         .on('title', { element: e => void e.setInnerContent(page.title) })
@@ -322,6 +350,7 @@ export async function respond(env: Env, request: Request, page: Page): Promise<R
                     headline: page.title,
                     description: page.description,
                     url: canonical,
+                    inLanguage: lang,
                     datePublished: isoDate(page.published),
                     dateModified: isoDate(page.modified ?? page.published),
                     author: { '@type': 'Person', name: 'Smirnova Anya', url: new URL('/', url).href },
@@ -343,9 +372,17 @@ export async function respond(env: Env, request: Request, page: Page): Promise<R
             'content-type': 'text/html; charset=utf-8',
             // Always asked for afresh: a cached page would point at CSS a newer deploy has replaced.
             'cache-control': page.hidden ? 'no-store' : 'no-cache',
+            ...SECURITY_HEADERS,
         },
     });
 }
+
+/**
+ * A feed entry carries the whole article up to this many characters of HTML;
+ * a longer one (a guide, a reference) goes as its summary and a link, so the
+ * feed stays light enough to fetch every few minutes.
+ */
+export const FEED_FULL_MAX = 40_000;
 
 export function feed(origin: string, articles: LiveArticle[]): Response {
     const updated = Math.max(0, ...articles.map(a => a.republishedAt));
@@ -353,14 +390,17 @@ export function feed(origin: string, articles: LiveArticle[]): Response {
         .map(a => {
             // Feed readers bring no styles, so math goes as MathML, which they can draw themselves.
             const href = `${origin}/writing/${encodeURIComponent(a.slug)}`;
-            return `<entry>
+            const html = hasMath(a.html) ? renderMarkdown(a.body, { math: 'mathml' }) : a.html;
+            const whole = a.html.length <= FEED_FULL_MAX;
+            const summary = a.summary || (whole ? '' : a.title);
+            return `<entry xml:lang="${detectLang(`${a.title} ${a.summary} ${proseOf(a.body ?? '')}`)}">
     <title>${esc(a.title)}</title>
     <link rel="alternate" type="text/html" href="${esc(href)}"/>
     <id>${esc(`${origin}/writing/${a.id}`)}</id>
     <published>${isoDate(a.publishedAt)}</published>
     <updated>${isoDate(a.republishedAt)}</updated>
-    ${a.summary ? `<summary>${esc(a.summary)}</summary>` : ''}
-    <content type="html">${esc(hasMath(a.html) ? renderMarkdown(a.body, { math: 'mathml' }) : a.html)}</content>
+    ${summary ? `<summary>${esc(summary)}</summary>` : ''}
+    ${whole ? `<content type="html">${esc(html)}</content>` : ''}
 </entry>`;
         })
         .join('\n');

@@ -45,7 +45,7 @@
 }
 
 /* ── the places to go, folded on a phone (nav.ts) ─────────────────────
-   Folded, the line holds the blog's name, the part being read ("‹ Writing")
+   Folded, the line holds the blog's name, the part being read ("‹ Blog")
    and the theme switch. Opened, that line gives way and the links slide in
    a short step from the right, nearest first, with a little spring; folded
    again, they leave as one, a few pixels to the right and out, and the line
@@ -172,6 +172,55 @@
     border-radius: var(--radius-full);
     object-fit: cover;
     box-shadow: 0 0 0 1px var(--border);
+}
+
+/* ── the title, frozen while its article scrolls (reading.ts) ───────────
+   Once the article's heading has gone under the header its words appear
+   here, between the blog's name and the places to go, with the section being
+   read after them; they leave again when the heading comes back. */
+.reading-here {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    padding-inline: var(--space-2);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--text);
+    font-size: 0.875rem;
+    line-height: 2rem;
+    font-weight: 500;
+    opacity: 0;
+    transform: translateY(4px);
+    pointer-events: none;
+    transition:
+        opacity var(--duration-base) var(--ease-standard),
+        transform var(--duration-base) var(--ease-standard);
+}
+.reading-top.has-here .reading-here {
+    opacity: 1;
+    transform: none;
+}
+.here-section {
+    color: var(--text-muted);
+    font-weight: 400;
+}
+.here-section:not(:empty)::before {
+    content: '·';
+    margin-inline: 0.5em;
+}
+/* While the title is up the header reads "picture, title": the blog's name
+   steps aside (still read out), as it does on the narrowest phones. */
+.reading-top.has-here .home-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+/* A phone's links, opened, take the whole line. */
+.reading-top.is-open .reading-here {
+    opacity: 0;
 }
 
 /* The frozen header is 4.5rem tall. The home page lets its one sentence float
@@ -419,6 +468,26 @@ html {
 .titles a:hover {
     color: var(--accent-ink);
     text-decoration-color: currentColor;
+}
+
+/* The blog's list: under each title, when it went out and what it is about. */
+.titles.noted li {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+}
+.titles.noted li + li {
+    margin-block-start: var(--space-5);
+}
+.title-note {
+    margin-block-start: var(--space-1);
+    color: var(--text-muted);
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+    line-height: 1.5rem;
+    font-weight: 400;
+    letter-spacing: 0;
+    text-wrap: pretty;
 }
 
 /* Friends: each name with a line under it, in the page's own small type. */

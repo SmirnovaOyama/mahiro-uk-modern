@@ -359,6 +359,7 @@ main {
 .btn-ghost:active {
     transform: scale(0.97);
 }
+.btn-ghost[hidden],
 .btn-doodle[hidden] {
     display: none;
 }

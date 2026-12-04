@@ -1,6 +1,6 @@
 // The places to go, folded on a phone. Four links, the theme switch and the
 // blog's name don't fit one narrow line, so there the links fold away behind
-// the name of the part of the site being read ("‹ Writing"). Opened, the line
+// the name of the part of the site being read ("‹ Blog"). Opened, the line
 // gives way to them; the chevron at the end folds them away again. The
 // movement itself is all in writing.css. Wider screens, and readers without scripts, get
 // the plain row of links as ever.
@@ -13,7 +13,7 @@ function sectionOf(links: HTMLAnchorElement[]): string {
     const path = location.pathname;
     const current = links.find(a => a.hasAttribute('aria-current'));
     if (current) return current.textContent ?? '';
-    if (/^\/(writing|collections)(\/|$)/.test(path)) return 'Writing';
+    if (/^\/(writing|collections)(\/|$)/.test(path)) return 'Blog';
     return links.find(a => a.pathname !== '/' && path.startsWith(a.pathname))?.textContent ?? 'Menu';
 }
 

@@ -17,6 +17,7 @@ import markedFootnote from 'marked-footnote';
 import markedKatex from 'marked-katex-extension';
 import { markedSmartypants } from 'marked-smartypants';
 import { icon, type IconName } from '../icons.ts';
+import { mediaSize } from './media.ts';
 import { slugify } from './slug.ts';
 
 export { hasHan, slugify, SLUG, SLUG_MAX } from './slug.ts';
@@ -148,8 +149,12 @@ function renderCallout(kind: string, fold: CalloutFold, titleHtml: string, bodyH
     return `<aside class="callout callout-${spec.tone}"><p class="callout-head">${glyph}<span class="callout-title">${label}</span></p>${body}</aside>\n`;
 }
 
-const img = (token: Tokens.Image): string =>
-    `<img src="${escapeHtml(token.href)}" alt="${escapeHtml(token.text)}" loading="lazy" decoding="async">`;
+/** A picture this site stores says its size in its address, so the page keeps its place while it loads. */
+const img = (token: Tokens.Image): string => {
+    const size = mediaSize(token.href);
+    const room = size ? ` width="${size.width}" height="${size.height}"` : '';
+    return `<img src="${escapeHtml(token.href)}" alt="${escapeHtml(token.text)}"${room} loading="lazy" decoding="async">`;
+};
 
 export function renderMarkdown(markdown: string, { math = 'html' }: RenderOptions = {}): string {
     const ids = new Map<string, number>();
