@@ -103,7 +103,8 @@ main {
     gap: var(--space-1);
     padding-block: calc(var(--space-5) + env(safe-area-inset-top, 0px)) var(--space-5);
     /* The sentence fades out beneath the icons instead of running into them. */
-    background: linear-gradient(to bottom, var(--bg) 60%, transparent);
+    /* The fade is the last 1.8rem whatever a phone's notch adds above, so the row of links always sits on white. */
+    background: linear-gradient(to bottom, var(--bg) calc(100% - 1.8rem), transparent);
 }
 /* The last icon's ink lines up with the sentence's right edge, not its hover pill. */
 .top > :last-child {
