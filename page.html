@@ -64,13 +64,16 @@
     <body class="reading">
         <header class="top reading-top">
             <a class="home" href="/writing"><img class="home-avatar" src="/avatar.jpg" alt="" width="64" height="64" /><span class="home-name">Anya’s Blog</span></a>
-            <!-- An article's title, and the section being read, once its heading has scrolled away (reading.ts). -->
+            <!-- An article's title, once its heading has scrolled away (reading.ts). -->
             <p class="reading-here" id="here" aria-hidden="true"></p>
             <nav class="reading-nav">
                 <div class="nav-links" id="nav-links"><a class="btn-ghost" href="/">Home</a></div>
                 <button class="btn-ghost btn-icon" id="theme" type="button"></button>
             </nav>
         </header>
+
+        <!-- The heading of the section being read, frozen under the header while its section scrolls (reading.ts). -->
+        <div class="frozen" id="section" aria-hidden="true"></div>
 
         <main class="reading-main" id="page"></main>
     </body>
