@@ -218,14 +218,16 @@
 /* ── a section's heading, frozen under the header (reading.ts) ──────────
    A copy of the heading being read, in the heading's own type and on the
    article's own measure, so it takes over from the real one without a step.
-   It sits where the header's white begins to fade, on white of its own, and
-   the text below fades out beneath it as it does beneath the header. */
+   Its white runs from the very top of the screen, behind the header, so no
+   line of the article shows between the two, whatever a phone's notch adds
+   to the header's height; the text below fades out beneath it as it does
+   beneath the header. */
 .frozen {
     position: fixed;
     inset-inline: 0;
-    inset-block-start: calc(3.25rem + env(safe-area-inset-top, 0px));
+    inset-block-start: 0;
     z-index: calc(var(--z-header) - 1);
-    padding-block: var(--space-2) var(--space-1_5);
+    padding-block: calc(3.25rem + env(safe-area-inset-top, 0px) + var(--space-2)) var(--space-1_5);
     background: var(--bg);
     visibility: hidden;
     pointer-events: none;
