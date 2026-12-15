@@ -103,6 +103,10 @@ function attributes(from: Element, to: Element, keep: string[] = []): void {
  * decoded first, for a moment at most.
  */
 async function prepare(doc: Document): Promise<{ nodes: Node[]; keep: [HTMLImageElement, HTMLImageElement][] }> {
+    // DOMParser reads a page as if scripts were off, so what's inside <noscript>
+    // comes out as real elements: the sentence page's <style> there would hide
+    // the sentence. Scripts are on here, so none of it belongs.
+    doc.querySelectorAll('noscript').forEach(el => el.remove());
     const nodes = [...doc.body.childNodes].map(n => document.adoptNode(n));
     const here = [...document.body.querySelectorAll('img')];
     const keep: [HTMLImageElement, HTMLImageElement][] = [];
