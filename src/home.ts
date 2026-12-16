@@ -51,9 +51,9 @@ function picture(src: string, className: string, size: number): HTMLImageElement
 
 const appIcon = (src: string) => (): Node => picture(src, 'app-icon', 48);
 
-// Load and decode both pictures as soon as the page opens, so neither is ever
+// Load and decode the pictures as soon as the page opens, so none is ever
 // shown, or copied for the animation, before its pixels are ready.
-for (const [src, className, size] of [['/avatar.jpg', 'avatar', 128], ['/icons/hrt.png', 'app-icon', 48]] as const) {
+for (const [src, className, size] of [['/avatar.jpg', 'avatar', 128], ['/icons/hrt.png', 'app-icon', 48], ['/icons/journal.webp', 'app-icon', 48]] as const) {
     picture(src, className, size).decode().catch(() => {});
 }
 
@@ -77,6 +77,7 @@ const links: Record<string, Link> = {
 };
 // The tracker's own app icon, copied from its repository (public/apple-touch-icon.png).
 links.hrt!.icon = appIcon('/icons/hrt.png');
+links.journal!.icon = appIcon('/icons/journal.webp');
 
 // ── live values: my clock and the cat ──────────────────────────────────
 
