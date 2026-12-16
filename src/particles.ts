@@ -6,10 +6,16 @@
 // sentence (transition.ts gives each its place), shedding a little dust on the
 // way. When everything has been said, the air is empty.
 //
+// The air has depth and is never still. Slow currents carry the letters in
+// curves, the near ones faster; and it turns with the phone it is held in, or
+// with the mouse (tilt.ts), near letters swinging one way and far ones the
+// other, as things at different distances do.
+//
 // One canvas behind the page. Nothing here is needed to read it, so it is left
 // out for anyone who asks for less motion, and it rests while the tab is out of
 // sight or there is nothing in the air.
 
+import { watchTilt } from './tilt.ts';
 import { RIM, swoop, type Air, type Loose, type Point } from './transition.ts';
 
 /** One square of a picture, loose: where it belongs and how wide it is, as fractions of the picture, and its paint. */
@@ -29,13 +35,18 @@ interface Mote {
     node: string;
     /** Which of the air's three colours a letter is in: blue, pink or white. */
     tone: number;
-    /** Where it drifts, on screen. */
+    /** Where it drifts, in air that goes on past the screen's edges and comes round again. */
     x: number;
     y: number;
     vx: number;
     vy: number;
-    /** The pace it settles back to after the pointer has pushed it. */
+    /** Where it was last shown on screen. */
+    sx: number;
+    sy: number;
+    /** How fast it rises of itself, whatever the currents are doing. */
     rise: number;
+    /** How near it floats, from 0 at the back of the room to 1 just behind the page. */
+    z: number;
     /** Its height as a font size, in pixels: the near ones are larger, clearer and quicker. */
     size: number;
     alpha: number;
@@ -48,11 +59,12 @@ interface Mote {
     lit: number;
     lx: number;
     ly: number;
-    /** When it starts coming out of its phrase, how long that takes, and how far from its place it starts. */
+    /** When it starts coming out of its phrase, how long that takes, how far from its place it starts, and how far round it turns on the way. */
     born: number;
     span: number;
     fx: number;
     fy: number;
+    curl: number;
     /** When its phrase didn't want it after all and it began to fade; 0 while it is wanted. */
     gone: number;
     /** Once taken for the page: when, how it looked then, and when it sets off. */
@@ -139,11 +151,33 @@ const WHITE = 2;
 const tone = (): number => [0, 1, 0, 1, WHITE][Math.floor(Math.random() * 5)]!;
 /** How far the letters nobody is pointing at dim while some are. */
 const HUSH = 0.6;
+/** The depth the air turns about when it is tilted: nearer letters swing with the tilt, and the few farther ones against it. */
+const PIVOT = 0.1;
+/** How far past the screen's edge a letter goes before it comes back on at the other: out of sight either way. */
+const MARGIN = 26;
+/**
+ * The air's currents: a few long waves laid across one another, each sliding
+ * the air along its own crests, so that nothing bunches up or thins out. What
+ * they add up to is a slow weather of eddies that never repeats. `span` is a
+ * wave's length in pixels on a wide screen, `speed` its pace in pixels a
+ * second, `turn` how fast it travels, in radians a second.
+ */
+const WAVES = [
+    { dir: 0.4, span: 640, speed: 9, turn: 0.1, at: 0 },
+    { dir: 2.1, span: 430, speed: 6.5, turn: -0.14, at: 1.7 },
+    { dir: 3.6, span: 900, speed: 10, turn: 0.07, at: 4.1 },
+    { dir: 5.2, span: 300, speed: 4.5, turn: 0.19, at: 2.9 },
+].map(w => ({ kx: (Math.cos(w.dir) * Math.PI * 2) / w.span, ky: (Math.sin(w.dir) * Math.PI * 2) / w.span, ux: -Math.sin(w.dir), uy: Math.cos(w.dir), speed: w.speed, turn: w.turn, at: w.at }));
 
 const rand = (min: number, max: number): number => min + Math.random() * (max - min);
 const clamp = (n: number): number => Math.min(1, Math.max(0, n));
 const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
 const easeOut = (t: number): number => 1 - (1 - t) ** 4;
+/** A place brought back onto a screen `size` across, from however far the air has carried it. */
+const round = (at: number, size: number): number => {
+    const whole = size + MARGIN * 2;
+    return ((((at + MARGIN) % whole) + whole) % whole) - MARGIN;
+};
 /** Pixels a flying letter travels between specks of dust: never the same twice, or the dust reads as a dotted line. */
 const shed = (): number => rand(5, 24);
 
@@ -175,6 +209,12 @@ export function mountParticles(text: HTMLElement): Particles {
     let pointed: { node: string; x: number; y: number } | null = null;
     /** How far the air has dimmed around the letters being pointed at, eased from 0 to 1. */
     let hush = 0;
+    /** How the air is turned: it follows the tilt of the phone (or the mouse) a little late, like something afloat. */
+    const lean = { x: 0, y: 0, vx: 0, vy: 0 };
+    /** How far, in pixels, a letter right behind the page would swing at full tilt. */
+    let reach = 0;
+    /** The currents are as large as the screen is: a phone has room for eddies too. */
+    let scale = 1;
 
     // ── how a letter looks ─────────────────────────────────────────────
 
@@ -273,8 +313,16 @@ export function mountParticles(text: HTMLElement): Particles {
         const age = now - m.born;
         if (age <= 0) return null;
         const out = easeOut(clamp(age / m.span));
-        let x = m.x + m.fx * (1 - out);
-        let y = m.y + m.fy * (1 - out);
+        // It leaves its phrase in a widening turn, not a straight line, and takes its depth as it goes: in the phrase it was still in the page.
+        const turn = m.curl * out;
+        const cos = Math.cos(turn);
+        const sin = Math.sin(turn);
+        const deep = (m.z - PIVOT) * reach * out;
+        let x = m.x + (m.fx * cos - m.fy * sin) * (1 - out) + lean.x * deep;
+        let y = m.y + (m.fx * sin + m.fy * cos) * (1 - out) + lean.y * deep;
+        // The air has no edges: what is carried or swung off one side of the screen is as good as on at the other.
+        x = round(x, width);
+        y = round(y, height);
         if (m.lit > 0.001) {
             // Leaning towards the phrase that wants it, as far as a letter's width.
             const dx = m.lx - x;
@@ -286,6 +334,8 @@ export function mountParticles(text: HTMLElement): Particles {
         }
         const near = clamp(1 - Math.hypot(x - pointer.x, y - pointer.y) / REACH);
         const k = Math.max(m.lit, near * near);
+        m.sx = x;
+        m.sy = y;
         const fade = m.gone ? 1 - clamp((now - m.gone) / FADE) : 1;
         // While a phrase is pointed at, everything that isn't its own steps back.
         const dim = 1 - HUSH * hush * (1 - m.lit);
@@ -295,19 +345,14 @@ export function mountParticles(text: HTMLElement): Particles {
     // ── every frame ────────────────────────────────────────────────────
 
     const resize = (): void => {
-        const was = { width, height };
         ratio = Math.min(devicePixelRatio || 1, 2);
         width = innerWidth;
         height = innerHeight;
+        reach = width < 640 ? 92 : 128;
+        scale = Math.min(1.2, Math.max(0.55, width / 1100));
         canvas.width = Math.round(width * ratio);
         canvas.height = Math.round(height * ratio);
         sprites.clear();
-        if (was.width && was.height) {
-            for (const m of motes) {
-                m.x *= width / was.width;
-                m.y *= height / was.height;
-            }
-        }
     };
 
     let frame = 0;
@@ -328,6 +373,13 @@ export function mountParticles(text: HTMLElement): Particles {
         }
         ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
         ctx.clearRect(0, 0, width, height);
+
+        // The air turns after the hand that holds it: a spring, a little slack, so it arrives late and goes a touch too far.
+        const want = held();
+        lean.vx += ((want.x - lean.x) * 70 - lean.vx * 10) * dt;
+        lean.vy += ((want.y - lean.y) * 70 - lean.vy * 10) * dt;
+        lean.x += lean.vx * dt;
+        lean.y += lean.vy * dt;
 
         // The dust shed by letters on their way in.
         for (let i = flights.length - 1; i >= 0; i--) {
@@ -386,6 +438,7 @@ export function mountParticles(text: HTMLElement): Particles {
 
         // The letters.
         hush += ((pointed ? 1 : 0) - hush) * Math.min(1, dt * 7);
+        const seconds = now / 1000;
         for (let i = motes.length - 1; i >= 0; i--) {
             const m = motes[i]!;
             // A moment's overlap with the copy that takes over on the page, so the letter is never missing for a frame.
@@ -393,6 +446,7 @@ export function mountParticles(text: HTMLElement): Particles {
                 motes.splice(i, 1);
                 continue;
             }
+            const at = look(m, now);
             if (!m.leave && now > m.born) {
                 const lit = pointed?.node === m.node && !m.gone ? 1 : 0;
                 if (lit && pointed) {
@@ -400,8 +454,9 @@ export function mountParticles(text: HTMLElement): Particles {
                     m.ly = pointed.y;
                 }
                 m.lit += (lit - m.lit) * Math.min(1, dt * 9);
-                const dx = m.x - pointer.x;
-                const dy = m.y - pointer.y;
+                // The pointer finds it where it shows, which is where the tilt has swung it to.
+                const dx = m.sx - pointer.x;
+                const dy = m.sy - pointer.y;
                 const d2 = dx * dx + dy * dy;
                 if (d2 < REACH * REACH && d2 > 0.01) {
                     const d = Math.sqrt(d2);
@@ -409,19 +464,20 @@ export function mountParticles(text: HTMLElement): Particles {
                     m.vx += (dx / d) * push;
                     m.vy += (dy / d) * push;
                 }
-                // Whatever pushed it, it settles back to a slow rise with a little sway.
-                m.vx += (Math.sin(m.phase + now * 0.0004) * 5 - m.vx) * dt * 1.4;
-                m.vy += (m.rise - m.vy) * dt * 0.9;
+                // Whatever pushed it, it falls back in with the currents, the near letters carried faster than the far.
+                const pace = 0.45 + m.z * 0.9;
+                let fx = 0;
+                let fy = m.rise;
+                for (const w of WAVES) {
+                    const flow = Math.cos((w.kx * m.x + w.ky * m.y) / scale + w.turn * seconds + w.at) * w.speed * pace;
+                    fx += flow * w.ux;
+                    fy += flow * w.uy;
+                }
+                m.vx += (fx - m.vx) * dt * 1.4;
+                m.vy += (fy - m.vy) * dt * 1.4;
                 m.x += m.vx * dt;
                 m.y += m.vy * dt;
-                // Off one edge, back on at the other: the letter is still owed to its phrase.
-                if (m.y < -24) {
-                    m.y = height + 24;
-                    m.x = rand(0, width);
-                } else if (m.x < -24) m.x = width + 24;
-                else if (m.x > width + 24) m.x = -24;
             }
-            const at = look(m, now);
             if (!at || at.alpha <= 0.004) continue;
             const s = m.px ? (at.size ?? m.size * at.grow) : (m.size * at.grow) / DRAWN;
             const angle = at.angle ?? angleAt(m, now);
@@ -457,6 +513,7 @@ export function mountParticles(text: HTMLElement): Particles {
 
     const away = new AbortController();
     const { signal } = away;
+    const held = watchTilt(signal);
     addEventListener('resize', resize, { signal });
     addEventListener(
         'pointermove',
@@ -473,8 +530,8 @@ export function mountParticles(text: HTMLElement): Particles {
             if (!motes.length || (e.target as Element).closest?.('a, button, [role="dialog"]')) return;
             for (const m of motes) {
                 if (m.leave) continue;
-                const dx = m.x - e.clientX;
-                const dy = m.y - e.clientY;
+                const dx = m.sx - e.clientX;
+                const dy = m.sy - e.clientY;
                 const d = Math.hypot(dx, dy) || 1;
                 if (d > STIR) continue;
                 const push = (1 - d / STIR) ** 2 * 260;
@@ -508,13 +565,13 @@ export function mountParticles(text: HTMLElement): Particles {
             const now = performance.now();
             // A phone's page is small; its letters are too, so the air never crowds the sentence.
             const phone = width < 640;
-            const [small, large] = phone ? [7, 13] : [8, 17];
+            const [small, large] = phone ? [6.5, 14.5] : [7.5, 18.5];
             const loose = (ch: string, px?: Pixel): void => {
                 // How near it floats: the near ones are larger, clearer and quicker.
-                const near = Math.random() ** 1.6;
+                const near = Math.random() ** 1.35;
                 const x = rand(0, width);
                 const y = rand(0, height);
-                const rise = -(3 + near * 8);
+                const rise = -(1.5 + near * 3.5);
                 motes.push({
                     ch,
                     px,
@@ -524,7 +581,10 @@ export function mountParticles(text: HTMLElement): Particles {
                     y,
                     vx: 0,
                     vy: rise,
+                    sx: x,
+                    sy: y,
                     rise,
+                    z: near,
                     // A loose pixel is a speck beside a letter, though larger than it will be in its picture.
                     size: px ? mix(phone ? 2 : 2.4, phone ? 4 : 5, near) : mix(small, large, near),
                     alpha: px ? mix(0.35, 0.75, near) : mix(0.4, 0.95, near),
@@ -539,6 +599,7 @@ export function mountParticles(text: HTMLElement): Particles {
                     span: rand(1700, 2900),
                     fx: from.left + rand(0.1, 0.9) * from.width - x,
                     fy: from.top + rand(0.3, 0.7) * from.height - y,
+                    curl: rand(0.6, 1.4),
                     gone: 0,
                 });
             };
