@@ -103,7 +103,7 @@ async function site(href: string): Promise<LinkPreview | null> {
 export function withoutGithubBoilerplate(p: LinkPreview): LinkPreview {
     const title = p.title.replace(/^GitHub - \S+?(: |$)/, '').trim();
     const said = p.description.replace(/\s*Contribute to \S+ development by creating an account on GitHub\.$/, '').trim();
-    return { ...p, title: title || said, description: title && said.replace(/\.$/, '') !== title ? said : '', image: '' };
+    return { ...p, title: title || said, description: title && said.replace(/\.$/, '') !== title.replace(/\.$/, '') ? said : '', image: '' };
 }
 
 export async function fetchPreview(typed: string): Promise<LinkPreview | null> {
