@@ -303,6 +303,13 @@ main {
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+/* On a phone the hint takes a second line rather than losing its last words. */
+@media (max-width: 30rem) {
+    #hint {
+        white-space: normal;
+        text-wrap: balance;
+    }
+}
 .icp {
     flex: none;
     white-space: nowrap;

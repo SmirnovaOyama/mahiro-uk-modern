@@ -276,7 +276,11 @@ export const notFound = (): Page => ({
     path: '/writing',
     status: 404,
     hidden: true,
-    main: '<h1 class="page-title">Not found</h1>',
+    main: `<header class="page-head">
+    <h1 class="page-title">Not found</h1>
+    <p class="page-summary">Nothing lives at this address. It may have moved, or never been here.</p>
+</header>
+<p class="page-ways"><a href="/writing">Read the blog</a><a href="/">Go home</a></p>`,
 });
 
 /** Which of the pages that come and go exist just now: the ways to them appear once there's something on them. */

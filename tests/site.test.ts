@@ -57,3 +57,22 @@ test('the sentence written into the page matches the copy', () => {
     assert.ok(open.includes(copy().nodes.where!.label));
     assert.doesNotMatch(open, /where it is/);
 });
+
+test("keeps only what a repository says about itself from GitHub's page", async () => {
+    const { withoutGithubBoilerplate } = await import('../worker/previews.ts');
+    const base = { image: 'https://opengraph.githubassets.com/x', language: '', stars: null, updated: null };
+    const bare = withoutGithubBoilerplate({
+        ...base,
+        title: 'GitHub - SmirnovaOyama/parley',
+        description: 'Contribute to SmirnovaOyama/parley development by creating an account on GitHub.',
+    });
+    assert.deepEqual([bare.title, bare.description, bare.image], ['', '', '']);
+    const told = withoutGithubBoilerplate({
+        ...base,
+        title: 'GitHub - SmirnovaOyama/dsh: A desktop coding agent',
+        description: 'A desktop coding agent. Contribute to SmirnovaOyama/dsh development by creating an account on GitHub.',
+    });
+    assert.deepEqual([told.title, told.description], ['A desktop coding agent', '']);
+    // What the API gave is left as it was.
+    assert.equal(withoutGithubBoilerplate({ ...base, title: 'A self-hosted AI chat service', description: '' }).title, 'A self-hosted AI chat service');
+});
