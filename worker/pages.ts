@@ -4,7 +4,7 @@ import config from '../src/config.ts';
 import { githubMark, gitlabMark, icon } from '../src/icons.ts';
 import katex from 'katex';
 import { escapeHtml as esc, hasMath, renderMarkdown } from '../src/shared/markdown.ts';
-import type { Friend, Project, ProjectLink } from '../src/shared/api.ts';
+import type { Friend, LinkPreview, Project, ProjectLink } from '../src/shared/api.ts';
 import { detectLang, proseOf, type TextLang } from '../src/shared/lang.ts';
 import { KIND_LABEL, linkPlace, projectIconSrc } from '../src/shared/links.ts';
 import { avatarSrc, friendHref, hostOf } from '../src/shared/friends.ts';
@@ -210,6 +210,19 @@ const monthYear = (ms: number): string =>
     new Intl.DateTimeFormat('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(ms + config.utcOffsetHours * 3_600_000));
 
 /**
+ * When a forge's API doesn't answer, its repository page is read instead, and
+ * that page speaks of the forge, not the project: "GitHub - owner/repo: what
+ * it is", and "Contribute to … by creating an account on GitHub." Only what
+ * the project says of itself is kept.
+ */
+function forgeless(p: LinkPreview): LinkPreview {
+    const title = p.title.replace(/^(?:GitHub|GitLab)\s+[-–·]\s+[^\s:]+(?::\s*|$)/, '').replace(/\s+[-–·]\s+GitLab$/, '');
+    const description = /^Contribute to \S+ development by creating an account on (?:GitHub|GitLab)\.?$/.test(p.description) ? '' : p.description;
+    // With no title of its own, what it says moves up to stand as one.
+    return { ...p, title: title || description, description: title && description !== title ? description : '' };
+}
+
+/**
  * One of a project's links, as a quiet card: where it is, then what that place
  * says about itself. A repository gives its description, language, stars and
  * when it last changed; a website its title and description, and its picture
@@ -218,7 +231,7 @@ const monthYear = (ms: number): string =>
 function linkCard(link: ProjectLink): string {
     const place = linkPlace(link.url);
     if (!place) return '';
-    const p = link.preview;
+    const p = link.preview && place.kind !== 'site' ? forgeless(link.preview) : link.preview;
     const mark = place.kind === 'github' ? githubMark('link-mark', 14) : place.kind === 'gitlab' ? gitlabMark('link-mark', 14) : icon('globe', 14);
     const meta = p
         ? [p.language, p.stars && place.kind !== 'site' ? `★ ${count(p.stars)}` : '', p.updated ? `Updated ${monthYear(p.updated)}` : '']
@@ -231,7 +244,7 @@ function linkCard(link: ProjectLink): string {
         : '';
     return `<li><a class="link-card is-${place.kind}${image ? ' has-image' : ''}" href="${esc(place.href)}" rel="noopener">
     <span class="link-card-text">
-        <span class="link-card-where">${mark}<span>${esc(place.where)}</span></span>
+        <span class="link-card-where">${mark}<span>${esc(place.where)}</span><span class="link-card-go">${icon('arrowUpRight', 14)}</span></span>
         ${p?.title ? `<span class="link-card-title">${esc(p.title)}</span>` : `<span class="link-card-title is-quiet">${KIND_LABEL[place.kind]}</span>`}
         ${p?.description ? `<span class="link-card-about">${esc(p.description)}</span>` : ''}
         ${meta ? `<span class="link-card-meta">${meta}</span>` : ''}

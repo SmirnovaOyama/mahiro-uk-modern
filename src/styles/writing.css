@@ -592,8 +592,11 @@ html {
     padding: 0;
     list-style: none;
 }
+/* Each project its own section, a hairline between them. */
 .project + .project {
-    margin-block-start: var(--space-16);
+    margin-block-start: var(--space-12);
+    padding-block-start: var(--space-12);
+    border-block-start: 1px solid var(--border);
 }
 .project-rule {
     margin: 0;
@@ -616,7 +619,10 @@ html {
     display: flex;
     align-items: center;
     gap: var(--space-4);
-    margin-block-start: var(--space-4);
+    margin-block-start: var(--space-5);
+}
+.project-who > div {
+    min-width: 0;
 }
 .project-who .project-name {
     margin-block-start: 0;
@@ -626,7 +632,9 @@ html {
     width: 3.5rem;
     height: 3.5rem;
     border-radius: 26%;
-    box-shadow: 0 0 0 1px var(--border);
+    box-shadow:
+        0 0 0 1px var(--border),
+        var(--shadow-xs);
     object-fit: cover;
 }
 .project-about {
@@ -652,17 +660,30 @@ html {
     gap: var(--space-4);
     height: 100%;
     padding: var(--space-3) var(--space-4);
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-md);
+    background: var(--surface);
     box-shadow: inset 0 0 0 1px var(--border);
     color: var(--text-muted);
     text-decoration: none;
     transition:
         box-shadow var(--duration-quick) var(--ease-standard),
-        background-color var(--duration-quick) var(--ease-standard);
+        background-color var(--duration-quick) var(--ease-standard),
+        translate var(--duration-quick) var(--ease-standard);
 }
 .link-card:hover {
     background: var(--surface-hover);
-    box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--accent-ink) 40%, var(--border));
+    box-shadow:
+        inset 0 0 0 1px color-mix(in oklch, var(--accent-ink) 40%, var(--border)),
+        var(--shadow-sm);
+    translate: 0 -1px;
+}
+.link-card:active {
+    translate: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+    .link-card:hover {
+        translate: none;
+    }
 }
 .link-card:focus-visible {
     outline: 2px solid var(--accent-ink);
@@ -684,10 +705,25 @@ html {
     font-size: 0.75rem;
     line-height: 1.25rem;
 }
-.link-card-where span {
+.link-card-where > span:not(.link-card-go) {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+/* Where it leads, pushed to the card's far corner; it warms with the address on hover. */
+.link-card-go {
+    display: flex;
+    flex: none;
+    margin-inline-start: auto;
+    padding-inline-start: var(--space-2);
+    color: var(--text-disabled);
+    transition:
+        color var(--duration-quick) var(--ease-standard),
+        translate var(--duration-quick) var(--ease-standard);
+}
+.link-card:hover .link-card-go {
+    color: var(--accent-ink);
+    translate: 1px -1px;
 }
 .link-card-where svg {
     flex: none;

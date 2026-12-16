@@ -47,7 +47,7 @@ const en: Copy = {
         name: { label: 'Anya', body: 'Smirnova Anya (寻寻), writing from {>where}' },
         where: { label: 'UTC+8', body: 'UTC+8, where it is {$time} on {$day} and {>cat} is {$state}' },
         cat: { label: 'the cat', body: 'the cat {$catpic}' },
-        things: { label: 'quiet software', body: 'quiet, deliberate software, {>open}: {>hrt}, {>journal}, {>parley} and {>dsh}' },
+        things: { label: 'quiet software', body: 'quiet, deliberate software, {>open}: {>hrt} and {>journal}' },
         open: { label: 'always in the open', body: 'always in the open on {@github|GitHub}' },
         hrt: {
             label: 'a hormone tracker',
@@ -56,14 +56,6 @@ const en: Copy = {
         journal: {
             label: 'a dose journal',
             body: '{@journal|Oyama Journal} (a harm-reduction reference and dose journal for psychoactive substances, which keeps your journal on your device)',
-        },
-        parley: {
-            label: 'a chat service',
-            body: '{@parley|Parley} (a self-hosted AI chat service for teams, classrooms and households, whose API keys never reach the browser)',
-        },
-        dsh: {
-            label: 'a coding agent',
-            body: '{@dsh|DeepSeek Harness} (a desktop coding agent that asks permission before it touches a single file)',
         },
         mahiro: { label: 'a certain anime girl', body: '{@mahiro|Oyama Mahiro}, of Onimai fame' },
         write: { label: 'every letter', body: 'every letter that arrives at {@email}' },
