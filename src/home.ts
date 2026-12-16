@@ -3,13 +3,14 @@
 import './styles/cat.css';
 
 import config from './config.ts';
-import { catStateForHour, drawCat } from './cat.ts';
+import { CAT_GRID, catStateForHour, drawCat } from './cat.ts';
 import { doodle } from './doodle.ts';
 import { copy, locale } from './i18n.ts';
 import { githubMark } from './icons.ts';
+import { mountParticles, type Particles, type Pixel } from './particles.ts';
 import { mountThemeButton } from './theme.ts';
 import { formatHour, hourNowAt } from './time.ts';
-import { transition } from './transition.ts';
+import { arrivals, transition } from './transition.ts';
 
 const $ = <T extends Element = HTMLElement>(id: string): T => {
     const el = document.getElementById(id);
@@ -130,7 +131,15 @@ function append(template: string, into: Element, values: Record<string, string>)
                 button.className = 'fold';
                 button.setAttribute('aria-expanded', 'false');
                 button.textContent = node.label;
+                button.dataset.node = name;
                 button.addEventListener('click', () => unfold(name, button));
+                // Pointed at, a phrase lights the letters it is holding back, wherever they have drifted.
+                const point = (): void => particles?.point(name, button.getBoundingClientRect());
+                const unpoint = (): void => particles?.point(null);
+                button.addEventListener('pointerenter', point);
+                button.addEventListener('pointerleave', unpoint);
+                button.addEventListener('focus', () => button.matches(':focus-visible') && point());
+                button.addEventListener('blur', unpoint);
                 into.append(button);
             }
         } else if (kind === '$') {
@@ -188,6 +197,9 @@ function gluePunctuation(root: HTMLElement): void {
     });
 }
 
+/** The letters in the air behind the sentence, while the home page is showing. */
+let particles: Particles | null = null;
+
 function render(): void {
     text.replaceChildren();
     append(copy().root, text, liveValues());
@@ -200,10 +212,59 @@ function render(): void {
     $('hint').textContent = done ? ui.done : ui.hint;
 }
 
+/** The words of a phrase as written while every phrase inside it is still folded: no pictures, no markup. */
+const wordsOf = (template: string, values: Record<string, string>): string =>
+    template.replace(TOKEN, (_, kind: string, name: string, label?: string) =>
+        kind === '>' ? (copy().nodes[name]?.label ?? '') : kind === '$' ? (values[name] ?? '') : (label ?? links[name]?.display ?? ''),
+    );
+
+/**
+ * The cat as loose pixels, for the phrase that holds it back: the parts of it
+ * that keep still, each where it sits in the picture and in the paint it has.
+ */
+function catPixels(): Pixel[] {
+    const svg = document.createElementNS(SVG, 'svg');
+    drawCat(svg, { pose: 'donut', state: catState() });
+    const squares = new Map<string, Pixel>();
+    // A part that moves (a blink, a flick of the tail) is drawn over the rest and comes with the picture itself.
+    svg.querySelectorAll<SVGRectElement>(':scope > rect, :scope > g:not([class]) > rect').forEach(rect => {
+        const x = Number(rect.getAttribute('x'));
+        const y = Number(rect.getAttribute('y'));
+        squares.set(`${x},${y}`, { x: (x + 0.5) / CAT_GRID.width, y: (y + 0.5) / CAT_GRID.height, w: 1 / CAT_GRID.width, color: rect.getAttribute('fill') ?? '' });
+    });
+    return [...squares.values()];
+}
+
+/** Long enough after a phrase is opened that its own letters have mostly landed. */
+const AFTER_LANDING = 750;
+
+/**
+ * Every dotted phrase on the page lets the letters it is holding back out into
+ * the air (particles.ts): the ones opening it will add to the sentence, and no
+ * others, so the air empties exactly as the sentence fills.
+ */
+function letOut(after: number): void {
+    if (!particles) return;
+    const values = liveValues();
+    text.querySelectorAll<HTMLButtonElement>('button.fold').forEach(button => {
+        const name = button.dataset.node ?? '';
+        const node = copy().nodes[name];
+        if (!node || particles!.has(name)) return;
+        const pixels = node.body.includes('{$catpic}') ? catPixels() : [];
+        particles!.release(name, arrivals(node.label, wordsOf(node.body, values)), button.getBoundingClientRect(), after, pixels);
+    });
+}
+
 function unfold(name: string, from: HTMLElement): void {
     const origin = from.getBoundingClientRect();
     open.add(name);
-    transition(text, render, origin);
+    particles?.point(null);
+    particles?.settle();
+    // Its letters come in from the air, where they have been waiting; whatever it didn't need is let go.
+    transition(text, render, origin, particles?.airFor(name));
+    particles?.dismiss(name);
+    // The phrases it has just uncovered let their own letters out in turn.
+    letOut(AFTER_LANDING);
     // Keep the reader's place: the next thing to open, or the phrase that just did.
     const span = text.querySelector<HTMLElement>(`[data-node="${name}"]`);
     // Said aloud once, as it stands now; the clock inside it changes in silence from here on.
@@ -217,6 +278,7 @@ function unfoldAll(): void {
     const origin = text.querySelector('button.fold')?.getBoundingClientRect() ?? null;
     allNodes().forEach(n => open.add(n));
     transition(text, render, origin);
+    allNodes().forEach(n => particles?.dismiss(n));
 }
 
 // ── a gentle word before leaving the site ─────────────────────────────
@@ -278,6 +340,42 @@ function openLeave(link: HTMLAnchorElement): void {
 }
 
 // ── on screen ──────────────────────────────────────────────────────────
+
+/**
+ * Keeps the page still under a finger. A phone lets any page be dragged past
+ * its ends and springs it back, and Safari reloads one pulled down far enough;
+ * here that drags the frozen header off the top and shows where the air the
+ * letters drift in stops. So a drag with nowhere to scroll to is turned down
+ * before it starts (the stylesheet asks the same of browsers that listen:
+ * `overscroll-behavior`), while a sentence longer than the screen still scrolls
+ * between its own ends. Two fingers are left alone, and so is a page that has
+ * been zoomed, which has to be moved about to be read.
+ */
+function holdStill(signal: AbortSignal): void {
+    let from: number | null = null;
+    document.addEventListener(
+        'touchstart',
+        event => {
+            from = event.touches.length === 1 ? event.touches[0]!.clientY : null;
+        },
+        { passive: true, signal },
+    );
+    document.addEventListener(
+        'touchmove',
+        event => {
+            if (from === null || event.touches.length !== 1 || !event.cancelable) return;
+            if ((window.visualViewport?.scale ?? 1) > 1.01) return;
+            const page = document.scrollingElement ?? document.documentElement;
+            const above = page.scrollTop > 0;
+            const below = page.scrollTop + page.clientHeight < page.scrollHeight - 1;
+            // A finger moving down asks for what is above, and one moving up for what is below.
+            const moved = event.touches[0]!.clientY - from;
+            if (moved > 0 ? !above : moved < 0 ? !below : !above && !below) event.preventDefault();
+        },
+        // Said outright: a browser otherwise takes it that this never turns a drag down.
+        { passive: false, signal },
+    );
+}
 
 /** Sets the sentence up in the page now showing; returns how to take it down. */
 export function mountHome(): () => void {
@@ -362,7 +460,10 @@ export function mountHome(): () => void {
     icp.textContent = '萌ICP备20255514号';
     controls?.append(icp);
 
+    holdStill(signal);
+    particles = mountParticles(text);
     render();
+    letOut(250);
     const clock = window.setInterval(tick, 20_000);
 
     return () => {
@@ -370,6 +471,8 @@ export function mountHome(): () => void {
         away.abort();
         unTheme();
         clearInterval(clock);
+        particles?.stop();
+        particles = null;
     };
 }
 

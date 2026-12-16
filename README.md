@@ -20,6 +20,8 @@ The real sentence is never taken apart. It is laid out once in its final shape a
 
 The details are in [`src/transition.ts`](src/transition.ts).
 
+The words the sentence hasn't said yet are already on the page. Each dotted phrase lets the letters it is holding back out into the air behind the sentence, where they drift like dust. Point at a phrase and its letters light up in terracotta wherever they are; open it and they fly in, bending towards the word you tapped, and land as the new words, shedding a little dust on the way. The phrases it uncovers then let their own letters out. The cat arrives the same way, put together from its own loose pixels. When everything has been said the air is empty, and the canvas stops drawing. A tap on the bare page stirs whatever is nearby. All of it is one canvas behind the page ([`src/particles.ts`](src/particles.ts)), left out for visitors who ask for reduced motion; the letters' last frame is still the real text.
+
 ## Running it
 
 Requires Node 24 or later (the build scripts are TypeScript run directly by Node).

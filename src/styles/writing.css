@@ -319,6 +319,23 @@ html {
     text-wrap: wrap;
     word-break: break-word;
 }
+/* The ways out of a page with nothing on it. */
+.page-ways {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-6);
+}
+.page-ways a {
+    color: var(--text);
+    text-decoration: underline;
+    text-decoration-color: var(--border-strong);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.25em;
+    transition: text-decoration-color var(--duration-quick) var(--ease-standard);
+}
+.page-ways a:hover {
+    text-decoration-color: currentColor;
+}
 .page-meta {
     margin-block-start: var(--space-5);
     color: var(--text-muted);

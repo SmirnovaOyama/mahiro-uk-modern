@@ -95,12 +95,26 @@ async function site(href: string): Promise<LinkPreview | null> {
     return preview.title || preview.description || preview.image ? preview : null;
 }
 
+/**
+ * GitHub's own page, read when its API won't answer, says the same thing about
+ * every repository ("GitHub - owner/name", "Contribute to … by creating an
+ * account on GitHub."). Only what the repository says about itself is kept.
+ */
+export function withoutGithubBoilerplate(p: LinkPreview): LinkPreview {
+    const title = p.title.replace(/^GitHub - \S+?(: |$)/, '').trim();
+    const said = p.description.replace(/\s*Contribute to \S+ development by creating an account on GitHub\.$/, '').trim();
+    return { ...p, title: title || said, description: title && said.replace(/\.$/, '') !== title.replace(/\.$/, '') ? said : '', image: '' };
+}
+
 export async function fetchPreview(typed: string): Promise<LinkPreview | null> {
     const place = linkPlace(typed);
     if (!place) return null;
     try {
         // A repository asks the forge's API; a profile, a group or anything else is read as a page.
-        if (place.kind === 'github' && place.repo) return (await github(place.repo)) ?? (await site(place.href));
+        if (place.kind === 'github' && place.repo) {
+            const page = (await github(place.repo)) ?? (await site(place.href));
+            return page && withoutGithubBoilerplate(page);
+        }
         if (place.kind === 'gitlab' && place.repo) return (await gitlab(new URL(place.href).origin, place.repo)) ?? (await site(place.href));
         return await site(place.href);
     } catch {

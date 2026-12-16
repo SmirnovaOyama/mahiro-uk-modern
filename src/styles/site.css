@@ -22,6 +22,13 @@ html {
        Pinching to zoom still works, for anyone who needs the text larger. */
     touch-action: manipulation;
 }
+/* The sentence's page keeps still: dragged past either end it neither stretches
+   nor springs back, so its frozen header and bar stay frozen (home.ts holds
+   the drags a browser would still follow). Every other page scrolls as pages do. */
+html:has(> body:not(.reading, .admin)) {
+    /* Up and down only: sideways belongs to the browser's own swipe back and forward. */
+    overscroll-behavior-y: none;
+}
 
 body {
     display: flex;
@@ -116,6 +123,38 @@ main {
     /* Room at the bottom so the frozen bar never sits on the last line. */
     /* The frozen header is 4.5rem tall; the sentence starts below it. */
     padding-block: calc(4.5rem + clamp(var(--space-8), 11svh, var(--space-16))) var(--space-32);
+}
+
+/* The letters not yet in the sentence, adrift behind it (particles.ts), in the
+   cat's light blue, light pink and white. On the white page the two colours
+   are taken a shade deeper so thin letters still read as blue and pink, and a
+   white letter is drawn by the line round it; on the dark page all three show
+   as they are. */
+:root {
+    --mote-blue: var(--pixel-blue-shade);
+    --mote-pink: var(--pixel-pink-shade);
+    --mote-white: var(--pixel-white);
+    --mote-rim: var(--pixel-white-edge);
+}
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme='light']) {
+        --mote-blue: var(--pixel-blue);
+        --mote-pink: var(--pixel-pink);
+        --mote-rim: transparent;
+    }
+}
+:root[data-theme='dark'] {
+    --mote-blue: var(--pixel-blue);
+    --mote-pink: var(--pixel-pink);
+    --mote-rim: transparent;
+}
+.particles {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
 }
 
 /* ── the sentence ─────────────────────────────────────────────────────── */
@@ -302,6 +341,13 @@ main {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+/* On a phone the hint takes a second line rather than losing its last words. */
+@media (max-width: 30rem) {
+    #hint {
+        white-space: normal;
+        text-wrap: balance;
+    }
 }
 .icp {
     flex: none;

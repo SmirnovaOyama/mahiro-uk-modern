@@ -57,3 +57,44 @@ test('the sentence written into the page matches the copy', () => {
     assert.ok(open.includes(copy().nodes.where!.label));
     assert.doesNotMatch(open, /where it is/);
 });
+
+test("keeps only what a repository says about itself from GitHub's page", async () => {
+    const { withoutGithubBoilerplate } = await import('../worker/previews.ts');
+    const base = { image: 'https://opengraph.githubassets.com/x', language: '', stars: null, updated: null };
+    const bare = withoutGithubBoilerplate({
+        ...base,
+        title: 'GitHub - SmirnovaOyama/parley',
+        description: 'Contribute to SmirnovaOyama/parley development by creating an account on GitHub.',
+    });
+    assert.deepEqual([bare.title, bare.description, bare.image], ['', '', '']);
+    const told = withoutGithubBoilerplate({
+        ...base,
+        title: 'GitHub - SmirnovaOyama/dsh: A desktop coding agent',
+        description: 'A desktop coding agent. Contribute to SmirnovaOyama/dsh development by creating an account on GitHub.',
+    });
+    assert.deepEqual([told.title, told.description], ['A desktop coding agent', '']);
+    // What the API gave is left as it was.
+    assert.equal(withoutGithubBoilerplate({ ...base, title: 'A self-hosted AI chat service', description: '' }).title, 'A self-hosted AI chat service');
+});
+
+test('a phrase lets out exactly the letters that opening it adds', async () => {
+    // transition.ts asks the browser about reduced motion as it loads.
+    (globalThis as { matchMedia?: unknown }).matchMedia ??= () => ({ matches: false });
+    const { arrivals, swoop } = await import('../src/transition.ts');
+    // The letters the folded phrase already shows stay; only the rest are in the air.
+    assert.equal(arrivals('Anya', 'Smirnova Anya (寻寻), writing from UTC+8').join(''), 'Smirnova(寻寻),writingfromUTC+8');
+    assert.equal(arrivals('quiet software', 'quiet, deliberate software').join(''), ',deliberate');
+    // The cat's phrase adds a picture and no letters at all.
+    assert.deepEqual(arrivals('the cat', 'the cat'), []);
+    // Every phrase's own letters are kept as it opens, so nothing in the air is ever left over or missing.
+    for (const node of Object.values(copy().nodes)) {
+        const body = node.body.replace(/\{[>$@]\w+(?:\|([^}]*))?\}/g, (_, label?: string) => label ?? '');
+        const letters = (s: string): number => [...s].filter(ch => ch.trim()).length;
+        assert.ok(arrivals(node.label, body).length <= letters(body));
+        assert.ok(arrivals(node.label, body).length >= letters(body) - letters(node.label));
+    }
+    // A flight starts where the letter was and ends in its place, without overshooting.
+    assert.equal(swoop(0), 0);
+    assert.equal(swoop(1), 1);
+    for (let t = 0; t < 1; t += 0.05) assert.ok(swoop(t) <= swoop(t + 0.05));
+});
