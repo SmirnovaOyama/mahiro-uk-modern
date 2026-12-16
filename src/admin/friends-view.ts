@@ -30,7 +30,7 @@ const AVATAR_SIZE = 256;
  * Crops a picture to its centred square and shrinks it to AVATAR_SIZE, so a
  * phone photo becomes a few kilobytes rather than several megabytes.
  */
-async function squareAvatar(file: Blob): Promise<Blob> {
+export async function squareAvatar(file: Blob): Promise<Blob> {
     const address = URL.createObjectURL(file);
     try {
         const img = new Image();

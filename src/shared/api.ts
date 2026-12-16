@@ -96,6 +96,8 @@ export interface Project {
     rule: string;
     /** What it is, in a line. */
     about: string;
+    /** Its icon, shown as a rounded square beside its name: an uploaded /media/ address, a /icons/ one, or empty for none. */
+    icon: string;
     links: ProjectLink[];
 }
 

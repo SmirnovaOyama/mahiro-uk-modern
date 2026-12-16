@@ -47,11 +47,15 @@ const en: Copy = {
         name: { label: 'Anya', body: 'Smirnova Anya (寻寻), writing from {>where}' },
         where: { label: 'UTC+8', body: 'UTC+8, where it is {$time} on {$day} and {>cat} is {$state}' },
         cat: { label: 'the cat', body: 'the cat {$catpic}' },
-        things: { label: 'quiet software', body: 'quiet, deliberate software, {>open}: {>hrt}, {>parley} and {>dsh}' },
+        things: { label: 'quiet software', body: 'quiet, deliberate software, {>open}: {>hrt}, {>journal}, {>parley} and {>dsh}' },
         open: { label: 'always in the open', body: 'always in the open on {@github|GitHub}' },
         hrt: {
             label: 'a hormone tracker',
             body: '{@hrt|Oyama’s HRT Tracker} (a private pharmacokinetic model that turns a log of HRT doses into estimated hormone levels)',
+        },
+        journal: {
+            label: 'a dose journal',
+            body: '{@journal|Oyama Journal} (a harm-reduction reference and dose journal for psychoactive substances, which keeps your journal on your device)',
         },
         parley: {
             label: 'a chat service',

@@ -611,6 +611,24 @@ html {
     font-weight: 500;
     line-height: 1.5rem;
 }
+/* A project's icon: a rounded square, cornered like the tracker's icon on the home page. */
+.project-who {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    margin-block-start: var(--space-4);
+}
+.project-who .project-name {
+    margin-block-start: 0;
+}
+.project-icon {
+    flex: none;
+    width: 3.5rem;
+    height: 3.5rem;
+    border-radius: 26%;
+    box-shadow: 0 0 0 1px var(--border);
+    object-fit: cover;
+}
 .project-about {
     max-width: 34rem;
     color: var(--text-muted);
