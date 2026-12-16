@@ -8,8 +8,6 @@ export interface Project {
 const projects: Project[] = [
     { key: 'hrt', href: 'https://hrt.mahiro.uk' },
     { key: 'journal', href: 'https://journal.mahiro.uk' },
-    { key: 'parley', href: 'https://github.com/SmirnovaOyama/parley' },
-    { key: 'dsh', href: 'https://github.com/SmirnovaOyama/dsh' },
 ];
 
 /** Everything about the person the page is for. Names and blurbs live in i18n.ts. */

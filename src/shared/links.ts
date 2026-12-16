@@ -7,9 +7,9 @@ export type LinkKind = 'github' | 'gitlab' | 'site';
 export interface LinkPlace {
     kind: LinkKind;
     href: string;
-    /** "github.com/SmirnovaOyama/parley", "hrt.mahiro.uk": how the page writes it. */
+    /** "github.com/SmirnovaOyama/journal-mahiro-uk", "hrt.mahiro.uk": how the page writes it. */
     where: string;
-    /** For a repository: "SmirnovaOyama/parley", or a GitLab group path. A profile or group page has none. */
+    /** For a repository: "SmirnovaOyama/journal-mahiro-uk", or a GitLab group path. A profile or group page has none. */
     repo?: string;
 }
 
