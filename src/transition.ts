@@ -6,8 +6,9 @@
 // 🏳️‍⚧️
 //
 // New letters may also be waiting in the air behind the page (particles.ts):
-// one that is flies in from wherever it was drifting, bending towards the word
-// that was tapped, instead of soaking in where it lands.
+// one that is flies in from wherever it was drifting, in the colour it had out
+// there, bending towards the word that was tapped, instead of soaking in where
+// it lands.
 //
 // The real sentence is never taken apart. It is laid out once, in its final
 // shape, and hidden while copies of its letters move in a layer above it,
@@ -29,6 +30,10 @@ export interface Loose extends Point {
     angle: number;
     opacity: number;
     color: string;
+    /** The colour of the line round it, when it is the page's own colour and would not show without one. */
+    rim?: string;
+    /** Which of the air's colours it is in, for the air's own use. */
+    tone?: number;
 }
 
 /** Where arriving letters may come from. Every place and path is on screen, not in the page. */
@@ -36,7 +41,7 @@ export interface Air {
     /** Takes one such letter out of the air, to set off `delay` milliseconds from now; null when none is waiting. */
     take(ch: string, delay: number): Loose | null;
     /** Told the way each letter then goes (from, bending by, to), so the air can follow it. */
-    flight(from: Point, by: Point, to: Point, delay: number, duration: number): void;
+    flight(from: Point, by: Point, to: Point, delay: number, duration: number, of: Loose): void;
     /**
      * Builds a picture in its place (`to`) out of its own loose pixels, starting
      * `delay` milliseconds from now and leaning towards `by` on the way. Says how
@@ -53,6 +58,10 @@ export interface Air {
 export const swoop = (t: number): number => 1 - (1 - t ** 1.6) ** 3;
 /** Steps a flight is drawn in: enough that its curve and its pace both read as smooth. */
 const STEPS = 18;
+/** How far the line round a letter that needs one stands out from it in the air, as a part of its size. */
+export const RIM = 0.035;
+/** That line's whole width on the page, in pixels: half of it shows, outside the letter. */
+const LINE = 1;
 
 interface Piece {
     key: string;
@@ -354,28 +363,32 @@ export function transition(text: HTMLElement, redraw: () => void, from: DOMRect 
                 transform: `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px) rotate(${(loose.angle * v).toFixed(4)}rad) scale(${grown.toFixed(4)})`,
                 opacity: loose.opacity + (1 - loose.opacity) * Math.min(1, u * 2),
                 filter: `blur(${(blur * Math.sin(Math.PI * u) * (1 - u)).toFixed(2)}px)`,
+                // The line round it stays as fine on screen as it was in the air, however large the letter has grown.
+                ...(loose.rim ? { webkitTextStrokeWidth: `${(LINE / grown).toFixed(2)}px` } : {}),
             });
         }
-        frames[STEPS] = { offset: 1, transform: 'none', opacity: 1, filter: 'none' };
+        frames[STEPS] = { offset: 1, transform: 'none', opacity: 1, filter: 'none', ...(loose.rim ? { webkitTextStrokeWidth: `${LINE}px` } : {}) };
         const el = place(piece);
         // Until it sets off it is still out in the air, drawn there; here it waits unseen.
         el.style.opacity = '0';
         play(el, frames, { duration, delay, easing: 'linear', fill: 'forwards' });
-        // It comes in terracotta and dries to its own ink once it has landed.
+        // It comes in the colour it had in the air and dries to its own ink once it has landed.
+        // A white one on a white page is the line round it until the ink fills it in.
         const drying = 520;
         const landed = duration / (duration + drying);
+        const line = loose.rim || 'transparent';
+        if (loose.rim) el.style.paintOrder = 'stroke fill';
         play(
             el,
             [
-                { color: loose.color },
-                { color: accent, offset: landed * 0.3 },
-                { color: accent, offset: landed },
-                { color: piece.color ?? '' },
+                { color: loose.color, webkitTextStrokeColor: line },
+                { color: loose.color, webkitTextStrokeColor: line, offset: landed },
+                { color: piece.color ?? '', webkitTextStrokeColor: 'transparent' },
             ],
             { duration: duration + drying, delay, easing: 'linear', fill: 'both' },
         );
         const onScreen = (x: number, y: number): Point => ({ x: x + origin.left, y: y + origin.top });
-        air?.flight(onScreen(sx, sy), onScreen(bx, by), onScreen(tx, ty), delay, duration);
+        air?.flight(onScreen(sx, sy), onScreen(bx, by), onScreen(tx, ty), delay, duration, loose);
     };
 
     // Letters that arrive: they soak in from where you tapped, in terracotta, and dry to ink.

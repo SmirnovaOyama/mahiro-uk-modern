@@ -1,15 +1,16 @@
 // The words the sentence hasn't said yet are already in the room. Each dotted
 // phrase lets the letters it is holding back out into the air behind the page,
-// where they drift like dust in a sunbeam. Point at a phrase and its letters
-// light up wherever they are; open it and they fly in and become the sentence
-// (transition.ts gives each its place), shedding a little dust on the way.
-// When everything has been said, the air is empty.
+// where they drift like dust in a sunbeam, in light blue, light pink and white:
+// the cat's colours, and the flag's. Point at a phrase and its letters light up
+// wherever they are while the rest dim; open it and they fly in and become the
+// sentence (transition.ts gives each its place), shedding a little dust on the
+// way. When everything has been said, the air is empty.
 //
 // One canvas behind the page. Nothing here is needed to read it, so it is left
 // out for anyone who asks for less motion, and it rests while the tab is out of
 // sight or there is nothing in the air.
 
-import { swoop, type Air, type Loose, type Point } from './transition.ts';
+import { RIM, swoop, type Air, type Loose, type Point } from './transition.ts';
 
 /** One square of a picture, loose: where it belongs and how wide it is, as fractions of the picture, and its paint. */
 export interface Pixel {
@@ -26,6 +27,8 @@ interface Mote {
     px?: Pixel;
     /** The phrase that will take it. */
     node: string;
+    /** Which of the air's three colours a letter is in: blue, pink or white. */
+    tone: number;
     /** Where it drifts, on screen. */
     x: number;
     y: number;
@@ -69,6 +72,8 @@ interface Flight {
     y: number;
     /** How far it has still to go before it sheds its next speck. */
     next: number;
+    /** The letter's colour, which most of its dust shares. */
+    tone: number;
 }
 
 /** A speck of the dust a flying letter sheds. */
@@ -81,6 +86,7 @@ interface Speck {
     a: number;
     age: number;
     life: number;
+    tone: number;
 }
 
 interface Sprite {
@@ -127,6 +133,13 @@ const LIT_GROW = 1.25;
 /** Milliseconds an unwanted letter takes to fade. */
 const FADE = 700;
 
+/** The air's colours as the stylesheet names them: two stripes of blue and two of pink to each one of white, as on the flag. */
+const TONES = ['--mote-blue', '--mote-pink', '--mote-white'] as const;
+const WHITE = 2;
+const tone = (): number => [0, 1, 0, 1, WHITE][Math.floor(Math.random() * 5)]!;
+/** How far the letters nobody is pointing at dim while some are. */
+const HUSH = 0.6;
+
 const rand = (min: number, max: number): number => min + Math.random() * (max - min);
 const clamp = (n: number): number => Math.min(1, Math.max(0, n));
 const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
@@ -147,8 +160,9 @@ export function mountParticles(text: HTMLElement): Particles {
     let width = 0;
     let height = 0;
     let ratio = 1;
-    let ink = '';
-    let warm = '';
+    /** The three colours as the page is themed now, and the line drawn round a white letter where the page is white too. */
+    let tones: string[] = [];
+    let rim = '';
     let font = '';
     const motes: Mote[] = [];
     const flights: Flight[] = [];
@@ -159,6 +173,8 @@ export function mountParticles(text: HTMLElement): Particles {
     const paints = new Map<string, string>();
     const pointer = { x: -1e4, y: -1e4 };
     let pointed: { node: string; x: number; y: number } | null = null;
+    /** How far the air has dimmed around the letters being pointed at, eased from 0 to 1. */
+    let hush = 0;
 
     // ── how a letter looks ─────────────────────────────────────────────
 
@@ -166,8 +182,8 @@ export function mountParticles(text: HTMLElement): Particles {
      * A letter drawn once, in one colour, and kept: hundreds are shown every
      * frame, and setting type that often is what makes a phone stutter.
      */
-    const sprite = (ch: string, color: string): Sprite => {
-        const key = `${color}\n${ch}`;
+    const sprite = (ch: string, tone: number): Sprite => {
+        const key = `${tone}\n${ch}`;
         let made = sprites.get(key);
         if (made) return made;
         ctx.save();
@@ -187,9 +203,16 @@ export function mountParticles(text: HTMLElement): Particles {
         const pen = image.getContext('2d')!;
         pen.scale(ratio, ratio);
         pen.font = font;
-        pen.fillStyle = color;
         pen.textAlign = 'center';
         pen.textBaseline = 'alphabetic';
+        if (tone === WHITE && rim) {
+            // White on a white page is only its outline, as the cat's white is.
+            pen.strokeStyle = rim;
+            pen.lineWidth = RIM * DRAWN * 2;
+            pen.lineJoin = 'round';
+            pen.strokeText(ch, w / 2, pad + ascent);
+        }
+        pen.fillStyle = tones[tone] ?? '#fff';
         pen.fillText(ch, w / 2, pad + ascent);
         made = { image, w, h };
         sprites.set(key, made);
@@ -198,12 +221,13 @@ export function mountParticles(text: HTMLElement): Particles {
 
     const colours = (): void => {
         const style = getComputedStyle(text);
-        const nextInk = style.getPropertyValue('--text-muted').trim() || '#777';
-        const nextWarm = style.getPropertyValue('--accent-ink').trim() || '#b5654a';
+        const next = TONES.map(name => style.getPropertyValue(name).trim() || '#fff');
+        const edge = style.getPropertyValue('--mote-rim').trim();
+        const nextRim = edge === 'transparent' ? '' : edge;
         const nextFont = `${style.fontStyle} ${style.fontWeight} ${DRAWN}px ${style.fontFamily}`;
-        if (nextInk === ink && nextWarm === warm && nextFont === font) return;
-        ink = nextInk;
-        warm = nextWarm;
+        if (next.join() === tones.join() && nextRim === rim && nextFont === font) return;
+        tones = next;
+        rim = nextRim;
         font = nextFont;
         sprites.clear();
         paints.clear();
@@ -213,16 +237,16 @@ export function mountParticles(text: HTMLElement): Particles {
         let made = paints.get(color);
         if (made === undefined) {
             const token = /^var\((--[\w-]+)\)$/.exec(color)?.[1];
-            made = token ? getComputedStyle(text).getPropertyValue(token).trim() || ink : color;
+            made = token ? getComputedStyle(text).getPropertyValue(token).trim() || '#fff' : color;
             paints.set(color, made);
         }
         return made;
     };
 
-    const litAlpha = (m: Mote): number => Math.min(0.95, m.alpha * 1.5 + 0.3);
+    const litAlpha = (m: Mote): number => Math.min(1, m.alpha + 0.4);
     const angleAt = (m: Mote, at: number): number => m.tilt + m.rock * Math.sin(m.phase + at * m.rate);
 
-    /** How a letter is to be drawn at this moment: where, how opaque, how lit (0 ink to 1 terracotta), how much enlarged. */
+    /** How a letter is to be drawn at this moment: where, how opaque, how lit (0 adrift to 1 called for), how much enlarged. */
     const look = (m: Mote, now: number): { x: number; y: number; alpha: number; k: number; grow: number; size?: number; angle?: number } | null => {
         const f = m.fly;
         if (f && now >= f.t0) {
@@ -263,7 +287,9 @@ export function mountParticles(text: HTMLElement): Particles {
         const near = clamp(1 - Math.hypot(x - pointer.x, y - pointer.y) / REACH);
         const k = Math.max(m.lit, near * near);
         const fade = m.gone ? 1 - clamp((now - m.gone) / FADE) : 1;
-        return { x, y, alpha: mix(m.alpha, litAlpha(m), k) * clamp(age / 450) * fade, k, grow: mix(1, LIT_GROW, k) };
+        // While a phrase is pointed at, everything that isn't its own steps back.
+        const dim = 1 - HUSH * hush * (1 - m.lit);
+        return { x, y, alpha: mix(m.alpha * dim, litAlpha(m), k) * clamp(age / 450) * fade, k, grow: mix(1, LIT_GROW, k) };
     };
 
     // ── every frame ────────────────────────────────────────────────────
@@ -326,9 +352,11 @@ export function mountParticles(text: HTMLElement): Particles {
                     vy: rand(-14, 4),
                     r: rand(0.5, 1.5),
                     // Thinner as it nears the page, so the sentence is never dusty.
-                    a: rand(0.4, 0.9) * (1 - u * 0.6),
+                    a: rand(0.5, 1) * (1 - u * 0.6),
                     age: 0,
                     life: rand(0.45, 1.2),
+                    // Mostly its own colour, with a speck of the others now and then.
+                    tone: Math.random() < 0.7 ? f.tone : tone(),
                 });
             }
             f.next -= left;
@@ -336,7 +364,6 @@ export function mountParticles(text: HTMLElement): Particles {
             f.y = y;
             if (t >= 1) flights.splice(i, 1);
         }
-        ctx.fillStyle = warm;
         for (let i = dust.length - 1; i >= 0; i--) {
             const s = dust[i]!;
             s.age += dt;
@@ -350,12 +377,15 @@ export function mountParticles(text: HTMLElement): Particles {
             s.x += s.vx * dt;
             s.y += s.vy * dt;
             const left = 1 - s.age / s.life;
+            // White dust on a white page takes the white letters' outline, or it would not be there at all.
+            ctx.fillStyle = (s.tone === WHITE && rim) || tones[s.tone] || '#fff';
             ctx.globalAlpha = s.a * left;
             // At this size a square is a dot, and a good deal cheaper to draw.
             ctx.fillRect(s.x - s.r, s.y - s.r, s.r * 2, s.r * 2);
         }
 
         // The letters.
+        hush += ((pointed ? 1 : 0) - hush) * Math.min(1, dt * 7);
         for (let i = motes.length - 1; i >= 0; i--) {
             const m = motes[i]!;
             // A moment's overlap with the copy that takes over on the page, so the letter is never missing for a frame.
@@ -405,16 +435,9 @@ export function mountParticles(text: HTMLElement): Particles {
                 ctx.fillRect(-0.5, -0.5, 1, 1);
                 continue;
             }
-            if (at.k < 0.99) {
-                const cold = sprite(m.ch, ink);
-                ctx.globalAlpha = at.alpha * (1 - at.k);
-                ctx.drawImage(cold.image, -cold.w / 2, -cold.h / 2, cold.w, cold.h);
-            }
-            if (at.k > 0.01) {
-                const hot = sprite(m.ch, warm);
-                ctx.globalAlpha = at.alpha * at.k;
-                ctx.drawImage(hot.image, -hot.w / 2, -hot.h / 2, hot.w, hot.h);
-            }
+            const drawn = sprite(m.ch, m.tone);
+            ctx.globalAlpha = at.alpha;
+            ctx.drawImage(drawn.image, -drawn.w / 2, -drawn.h / 2, drawn.w, drawn.h);
         }
         ctx.globalAlpha = 1;
         // With nothing left in the air there is nothing to draw, and no reason to keep waking up.
@@ -461,7 +484,7 @@ export function mountParticles(text: HTMLElement): Particles {
             for (let i = 0; i < 14; i++) {
                 const angle = rand(0, TAU);
                 const speed = rand(20, 110);
-                dust.push({ x: e.clientX, y: e.clientY, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed - 10, r: rand(0.5, 1.4), a: rand(0.35, 0.8), age: 0, life: rand(0.4, 0.9) });
+                dust.push({ x: e.clientX, y: e.clientY, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed - 10, r: rand(0.5, 1.4), a: rand(0.5, 1), age: 0, life: rand(0.4, 0.9), tone: tone() });
             }
             start();
         },
@@ -496,6 +519,7 @@ export function mountParticles(text: HTMLElement): Particles {
                     ch,
                     px,
                     node,
+                    tone: tone(),
                     x,
                     y,
                     vx: 0,
@@ -503,7 +527,7 @@ export function mountParticles(text: HTMLElement): Particles {
                     rise,
                     // A loose pixel is a speck beside a letter, though larger than it will be in its picture.
                     size: px ? mix(phone ? 2 : 2.4, phone ? 4 : 5, near) : mix(small, large, near),
-                    alpha: px ? mix(0.35, 0.75, near) : mix(0.22, 0.62, near),
+                    alpha: px ? mix(0.35, 0.75, near) : mix(0.4, 0.95, near),
                     tilt: px ? rand(-0.8, 0.8) : rand(-0.5, 0.5),
                     rock: rand(0.15, 0.5),
                     rate: rand(0.0003, 0.0009),
@@ -543,11 +567,13 @@ export function mountParticles(text: HTMLElement): Particles {
                         size: m.size * LIT_GROW,
                         angle: angleAt(m, now + delay),
                         opacity: litAlpha(m),
-                        color: warm,
+                        color: tones[m.tone] ?? '#fff',
+                        rim: m.tone === WHITE ? rim : '',
+                        tone: m.tone,
                     };
                 },
-                flight(from, by, to, delay, duration) {
-                    flights.push({ from, by, to, t0: performance.now() + delay, duration, x: from.x, y: from.y, next: shed() });
+                flight(from, by, to, delay, duration, of) {
+                    flights.push({ from, by, to, t0: performance.now() + delay, duration, x: from.x, y: from.y, next: shed(), tone: of.tone ?? tone() });
                     start();
                 },
                 build(to, by, delay) {

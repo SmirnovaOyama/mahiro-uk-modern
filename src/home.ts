@@ -340,6 +340,42 @@ function openLeave(link: HTMLAnchorElement): void {
 
 // ── on screen ──────────────────────────────────────────────────────────
 
+/**
+ * Keeps the page still under a finger. A phone lets any page be dragged past
+ * its ends and springs it back, and Safari reloads one pulled down far enough;
+ * here that drags the frozen header off the top and shows where the air the
+ * letters drift in stops. So a drag with nowhere to scroll to is turned down
+ * before it starts (the stylesheet asks the same of browsers that listen:
+ * `overscroll-behavior`), while a sentence longer than the screen still scrolls
+ * between its own ends. Two fingers are left alone, and so is a page that has
+ * been zoomed, which has to be moved about to be read.
+ */
+function holdStill(signal: AbortSignal): void {
+    let from: number | null = null;
+    document.addEventListener(
+        'touchstart',
+        event => {
+            from = event.touches.length === 1 ? event.touches[0]!.clientY : null;
+        },
+        { passive: true, signal },
+    );
+    document.addEventListener(
+        'touchmove',
+        event => {
+            if (from === null || event.touches.length !== 1 || !event.cancelable) return;
+            if ((window.visualViewport?.scale ?? 1) > 1.01) return;
+            const page = document.scrollingElement ?? document.documentElement;
+            const above = page.scrollTop > 0;
+            const below = page.scrollTop + page.clientHeight < page.scrollHeight - 1;
+            // A finger moving down asks for what is above, and one moving up for what is below.
+            const moved = event.touches[0]!.clientY - from;
+            if (moved > 0 ? !above : moved < 0 ? !below : !above && !below) event.preventDefault();
+        },
+        // Said outright: a browser otherwise takes it that this never turns a drag down.
+        { passive: false, signal },
+    );
+}
+
 /** Sets the sentence up in the page now showing; returns how to take it down. */
 export function mountHome(): () => void {
     text = $('text');
@@ -423,6 +459,7 @@ export function mountHome(): () => void {
     icp.textContent = '萌ICP备20255514号';
     controls?.append(icp);
 
+    holdStill(signal);
     particles = mountParticles(text);
     render();
     letOut(250);
