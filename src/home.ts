@@ -7,6 +7,7 @@ import { catStateForHour, drawCat } from './cat.ts';
 import { doodle } from './doodle.ts';
 import { copy, locale } from './i18n.ts';
 import { githubMark } from './icons.ts';
+import { mountParticles, type Particles } from './particles.ts';
 import { mountThemeButton } from './theme.ts';
 import { formatHour, hourNowAt } from './time.ts';
 import { transition } from './transition.ts';
@@ -187,6 +188,9 @@ function gluePunctuation(root: HTMLElement): void {
     });
 }
 
+/** The dust behind the sentence, while the home page is showing. */
+let particles: Particles | null = null;
+
 function render(): void {
     text.replaceChildren();
     append(copy().root, text, liveValues());
@@ -201,6 +205,7 @@ function render(): void {
 
 function unfold(name: string, from: HTMLElement): void {
     const origin = from.getBoundingClientRect();
+    particles?.burst(origin);
     open.add(name);
     transition(text, render, origin);
     // Keep the reader's place: the next thing to open, or the phrase that just did.
@@ -363,12 +368,15 @@ export function mountHome(): () => void {
 
     render();
     const clock = window.setInterval(tick, 20_000);
+    particles = mountParticles();
 
     return () => {
         closeLeave(false);
         away.abort();
         unTheme();
         clearInterval(clock);
+        particles?.stop();
+        particles = null;
     };
 }
 

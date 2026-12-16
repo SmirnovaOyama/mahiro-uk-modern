@@ -20,6 +20,8 @@ The real sentence is never taken apart. It is laid out once in its final shape a
 
 The details are in [`src/transition.ts`](src/transition.ts).
 
+Behind the sentence a little dust drifts up the page and steps aside from the pointer, and a phrase throws a small scatter of terracotta as it opens ([`src/particles.ts`](src/particles.ts)). It is left out for visitors who ask for reduced motion.
+
 ## Running it
 
 Requires Node 24 or later (the build scripts are TypeScript run directly by Node).
