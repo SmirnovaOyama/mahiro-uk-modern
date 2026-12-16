@@ -11,6 +11,7 @@
 //   /api/...                                                          the editor's API
 import type { ArticleUpdate, CollectionUpdate, Friend, Project } from '../src/shared/api.ts';
 import { avatarSrc } from '../src/shared/friends.ts';
+import { projectIconSrc } from '../src/shared/links.ts';
 import { renderMarkdown, SLUG_MAX } from '../src/shared/markdown.ts';
 import { checkPassword, clearCookie, isSignedIn, sameOrigin, sessionCookie } from './auth.ts';
 import * as db from './db.ts';
@@ -183,6 +184,7 @@ async function api(request: Request, env: Env, url: URL): Promise<Response> {
                     name: str(p?.name, 'name', 200),
                     rule: str(p?.rule, 'rule', 300),
                     about: str(p?.about, 'about', 1000),
+                    icon: projectIconSrc(str(p?.icon ?? '', 'icon', 300)) ?? '',
                     // Only the addresses are taken; the previews are the Worker's own to fetch.
                     links: links.map((l: Record<string, unknown>) => ({ url: str(l?.url, 'url', 2000), preview: null })),
                 };

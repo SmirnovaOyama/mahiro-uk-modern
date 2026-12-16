@@ -467,6 +467,10 @@ button:disabled {
         border-color var(--duration-quick) var(--ease-standard),
         opacity var(--duration-quick) var(--ease-standard);
 }
+/* A project's icon is a rounded square, as on the page, not a circle. */
+.project-icon-pick {
+    border-radius: 26%;
+}
 .friend-face.has-picture {
     border: 1px solid var(--border);
 }

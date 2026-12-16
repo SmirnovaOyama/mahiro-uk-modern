@@ -6,7 +6,7 @@ import katex from 'katex';
 import { escapeHtml as esc, hasMath, renderMarkdown } from '../src/shared/markdown.ts';
 import type { Friend, Project, ProjectLink } from '../src/shared/api.ts';
 import { detectLang, proseOf, type TextLang } from '../src/shared/lang.ts';
-import { KIND_LABEL, linkPlace } from '../src/shared/links.ts';
+import { KIND_LABEL, linkPlace, projectIconSrc } from '../src/shared/links.ts';
 import { avatarSrc, friendHref, hostOf } from '../src/shared/friends.ts';
 
 const KATEX_VERSION = katex.version;
@@ -259,10 +259,16 @@ export function projectsPage(projects: Project[]): Page | null {
 <ol class="projects">${shown
             .map(p => {
                 const cards = p.links.map(linkCard).join('');
+                const icon = projectIconSrc(p.icon ?? '');
+                const name = p.rule.trim() && p.name.trim() ? `<p class="project-name">${esc(p.name.trim())}</p>` : '';
+                const about = p.about.trim() ? `<p class="project-about">${esc(p.about.trim())}</p>` : '';
+                // With an icon, the name and its line sit beside it, as an app is listed.
+                const who = icon
+                    ? `<div class="project-who"><img class="project-icon" src="${esc(icon)}" alt="" width="56" height="56" loading="lazy" decoding="async"><div>${name}${about}</div></div>`
+                    : name + about;
                 return `<li class="project">
     <h2 class="project-rule">${esc(p.rule.trim() || p.name.trim())}</h2>
-    ${p.rule.trim() && p.name.trim() ? `<p class="project-name">${esc(p.name.trim())}</p>` : ''}
-    ${p.about.trim() ? `<p class="project-about">${esc(p.about.trim())}</p>` : ''}
+    ${who}
     ${cards ? `<ul class="link-cards">${cards}</ul>` : ''}
 </li>`;
             })

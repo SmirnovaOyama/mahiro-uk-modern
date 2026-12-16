@@ -32,3 +32,6 @@ export function linkPlace(typed: string): LinkPlace | null {
 }
 
 export const KIND_LABEL: Record<LinkKind, string> = { github: 'GitHub', gitlab: 'GitLab', site: 'Website' };
+
+/** A project icon the page may show: only pictures this site stores itself, uploaded or shipped with it. */
+export const projectIconSrc = (typed: string): string | null => (/^\/(media|icons)\/[\w./-]+$/.test(typed.trim()) && !typed.includes('..') ? typed.trim() : null);

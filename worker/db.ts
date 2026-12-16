@@ -441,7 +441,7 @@ export async function saveFriends(db: D1Database, friends: Friend[]): Promise<Fr
 
 // ── projects
 
-type ProjectRow = { name: string; rule: string; about: string; links: string };
+type ProjectRow = { name: string; rule: string; about: string; icon: string; links: string };
 
 const parseLinks = (raw: string): ProjectLink[] => {
     try {
@@ -460,22 +460,24 @@ const parseLinks = (raw: string): ProjectLink[] => {
 
 export async function listProjects(db: D1Database): Promise<Project[]> {
     // Until migration 0005 reaches a database there is no table; the page is then simply missing.
+    // Until 0006 does, there is no icon column, and every project goes without one.
     const { results } = await db
-        .prepare('SELECT name, rule, about, links FROM projects ORDER BY position')
+        .prepare('SELECT name, rule, about, icon, links FROM projects ORDER BY position')
         .all<ProjectRow>()
-        .catch((error: unknown) => {
-            if (!String(error).includes('no such table')) throw error;
-            return { results: [] as ProjectRow[] };
+        .catch(async (error: unknown) => {
+            if (String(error).includes('no such table')) return { results: [] as ProjectRow[] };
+            if (String(error).includes('no such column')) return db.prepare("SELECT name, rule, about, '' AS icon, links FROM projects ORDER BY position").all<ProjectRow>();
+            throw error;
         });
-    return results.map(r => ({ name: r.name, rule: r.rule, about: r.about, links: parseLinks(r.links) }));
+    return results.map(r => ({ name: r.name, rule: r.rule, about: r.about, icon: r.icon, links: parseLinks(r.links) }));
 }
 
 /** Puts the whole list in place at once, in the order given. */
 export async function saveProjects(db: D1Database, projects: Project[]): Promise<Project[]> {
-    const insert = db.prepare('INSERT INTO projects (position, name, rule, about, links) VALUES (?, ?, ?, ?, ?)');
+    const insert = db.prepare('INSERT INTO projects (position, name, rule, about, icon, links) VALUES (?, ?, ?, ?, ?, ?)');
     await db.batch([
         db.prepare('DELETE FROM projects'),
-        ...projects.map((p, i) => insert.bind(i, p.name, p.rule, p.about, JSON.stringify(p.links))),
+        ...projects.map((p, i) => insert.bind(i, p.name, p.rule, p.about, p.icon, JSON.stringify(p.links))),
     ]);
     return listProjects(db);
 }

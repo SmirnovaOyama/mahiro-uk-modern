@@ -10,6 +10,7 @@ import { api } from './api.ts';
 import type { View } from './article-view.ts';
 import { autosave, describe, type SaveState } from './autosave.ts';
 import { h, svg } from './dom.ts';
+import { squareAvatar } from './friends-view.ts';
 import { sortable } from './sortable.ts';
 
 export interface ProjectsContext {
@@ -23,7 +24,7 @@ export interface ProjectsView extends View {
 }
 
 const blankLink = (l: ProjectLink): boolean => !l.url.trim();
-const blank = (p: Project): boolean => !p.name.trim() && !p.rule.trim() && !p.about.trim() && p.links.every(blankLink);
+const blank = (p: Project): boolean => !p.name.trim() && !p.rule.trim() && !p.about.trim() && !p.icon && p.links.every(blankLink);
 /** What's sent: no empty projects, and no empty links. */
 const tidy = (rows: Project[]): Project[] => rows.filter(p => !blank(p)).map(p => ({ ...p, links: p.links.filter(l => !blankLink(l)) }));
 
@@ -45,7 +46,7 @@ function previewLine(link: ProjectLink, waiting: boolean): HTMLElement {
 }
 
 export function projectsView(initial: Project[], ctx: ProjectsContext): ProjectsView {
-    let rows: Project[] = initial.map(p => ({ ...p, links: p.links.map(l => ({ ...l })) }));
+    let rows: Project[] = initial.map(p => ({ ...p, icon: p.icon ?? '', links: p.links.map(l => ({ ...l })) }));
     /** Links whose address changed since the last save, so their preview is still to come. */
     const waiting = new Set<ProjectLink>();
     const note = h('span', { class: 'save-note', 'aria-live': 'polite' });
@@ -107,7 +108,7 @@ export function projectsView(initial: Project[], ctx: ProjectsContext): Projects
     function add(): void {
         const empty = rows.findIndex(blank);
         if (empty < 0) {
-            rows.push({ name: '', rule: '', about: '', links: [{ url: '', preview: null }] });
+            rows.push({ name: '', rule: '', about: '', icon: '', links: [{ url: '', preview: null }] });
             paint();
         }
         focus(empty < 0 ? rows.length - 1 : empty);
@@ -133,6 +134,42 @@ export function projectsView(initial: Project[], ctx: ProjectsContext): Projects
     }
 
     const sorter = sortable(list, reorder);
+
+    /** Uploads a picture as project i's icon; the square shows it's working meanwhile. */
+    async function setIcon(i: number, file: File): Promise<void> {
+        const project = rows[i];
+        if (!project) return;
+        if (!file.type.startsWith('image/')) {
+            say({ kind: 'error', message: 'An icon has to be a picture.', stale: false });
+            return;
+        }
+        list.children[i]?.querySelector('.project-icon-pick')?.classList.add('is-busy');
+        try {
+            const { url } = await api.upload(await squareAvatar(file));
+            project.icon = url;
+            saver.touch();
+        } catch (e) {
+            say({ kind: 'error', message: e instanceof Error ? e.message : 'That picture couldn’t be uploaded.', stale: false });
+        }
+        paint();
+    }
+
+    function chooseIcon(i: number): void {
+        const picker = h('input', { type: 'file', accept: 'image/*' });
+        picker.addEventListener('change', () => {
+            const file = picker.files?.[0];
+            if (file) void setIcon(i, file);
+        });
+        picker.click();
+    }
+
+    function clearIcon(i: number): void {
+        const project = rows[i];
+        if (!project?.icon) return;
+        project.icon = '';
+        paint();
+        saver.touch();
+    }
 
     function paint(): void {
         list.replaceChildren(
@@ -202,9 +239,37 @@ export function projectsView(initial: Project[], ctx: ProjectsContext): Projects
                     );
                     return row;
                 });
+                // Its icon: click to choose one, or drop one on the row.
+                const face = h(
+                    'button',
+                    {
+                        class: p.icon ? 'friend-face project-icon-pick has-picture' : 'friend-face project-icon-pick',
+                        type: 'button',
+                        'aria-label': p.icon ? 'Change icon' : 'Add an icon',
+                        title: p.icon ? 'Change icon' : 'Add an icon',
+                        onclick: () => chooseIcon(i),
+                    },
+                    p.icon ? h('img', { src: p.icon, alt: '', width: 96, height: 96, decoding: 'async' }) : svg(icon('plus', 16)),
+                );
                 const li = h(
                     'li',
-                    { class: 'order-item friend project-row' },
+                    {
+                        class: 'order-item friend project-row',
+                        ondragover: (e: DragEvent) => {
+                            if (![...(e.dataTransfer?.items ?? [])].some(item => item.type.startsWith('image/'))) return;
+                            e.preventDefault();
+                            li.classList.add('is-dropping');
+                        },
+                        ondragleave: () => li.classList.remove('is-dropping'),
+                        ondrop: (e: DragEvent) => {
+                            const file = [...(e.dataTransfer?.files ?? [])].find(item => item.type.startsWith('image/'));
+                            li.classList.remove('is-dropping');
+                            if (!file) return;
+                            e.preventDefault();
+                            void setIcon(i, file);
+                        },
+                    },
+                    face,
                     h(
                         'div',
                         { class: 'friend-fields project-fields' },
@@ -217,7 +282,11 @@ export function projectsView(initial: Project[], ctx: ProjectsContext): Projects
                     h('button', { class: 'tool step', type: 'button', 'aria-label': 'Move down', disabled: i === rows.length - 1, onclick: () => reorder(i, i + 1) }, svg(icon('chevronDown', 16))),
                     h('button', { class: 'tool', type: 'button', 'aria-label': 'Remove project', onclick: () => remove(i) }, svg(icon('x', 16))),
                 );
-                li.addEventListener('pointerdown', e => sorter.pickUp(li, e));
+                li.addEventListener('pointerdown', e => {
+                    // Pressing the icon chooses one; it doesn't pick up the row.
+                    if ((e.target as Element).closest('.project-icon-pick')) return;
+                    sorter.pickUp(li, e);
+                });
                 return li;
             }),
         );
@@ -256,6 +325,8 @@ export function projectsView(initial: Project[], ctx: ProjectsContext): Projects
             return [
                 first && { label: 'Visit', run: () => void window.open(first.href, '_blank', 'noopener') },
                 { label: 'Add a link', run: () => addLink(i) },
+                { label: rows[i]!.icon ? 'Change icon…' : 'Add an icon…', run: () => chooseIcon(i) },
+                { label: 'Remove icon', disabled: !rows[i]!.icon, run: () => clearIcon(i) },
                 'gap',
                 { label: 'Move to the top', disabled: i === 0, run: () => reorder(i, 0) },
                 { label: 'Move up', keys: '⌥↑', disabled: i === 0, run: () => reorder(i, i - 1) },
