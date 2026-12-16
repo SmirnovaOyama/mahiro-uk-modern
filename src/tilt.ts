@@ -24,10 +24,24 @@ const clamp = (n: number): number => Math.min(1, Math.max(-1, n));
 /** Safari on a phone hands its tilt over only when asked, and asks its owner in turn. */
 type Asking = typeof DeviceOrientationEvent & { requestPermission?: () => Promise<'granted' | 'denied'> };
 
-/** Starts listening; returns how to read the tilt as it is now. */
-export function watchTilt(signal: AbortSignal): () => Tilt {
+/** The hand the page is held in. */
+export interface Hand {
+    /** How it is tilting the page now. */
+    tilt(): Tilt;
+    /**
+     * During the tap at which the phone puts its question (may this page know
+     * how it is held?): a promise that the question has been answered, either
+     * way. Null at every other moment.
+     */
+    asking(): Promise<void> | null;
+}
+
+/** Starts listening. */
+export function watchTilt(signal: AbortSignal): Hand {
     const tilt: Tilt = { x: 0, y: 0 };
-    if (typeof DeviceOrientationEvent === 'undefined') return () => tilt;
+    let put: Promise<void> | null = null;
+    const hand: Hand = { tilt: () => tilt, asking: () => put };
+    if (typeof DeviceOrientationEvent === 'undefined') return hand;
 
     let level: { across: number; along: number } | null = null;
     let heard = 0;
@@ -62,16 +76,18 @@ export function watchTilt(signal: AbortSignal): () => Tilt {
     const ask = (DeviceOrientationEvent as Asking).requestPermission;
     if (typeof ask === 'function') {
         // Where it has to be asked for, that may only be done in answer to a tap, so
-        // the first tap on anything that takes one asks: a phrase, most likely, which
-        // opens as it would anyway while the phone puts its question. Refused for not
-        // being a tap, it waits for the next; once allowed, it listens afresh.
+        // the first tap on anything that takes one asks, before the tap reaches what
+        // it was meant for. The phone puts its question over the page, so a phrase
+        // tapped then waits for the answer (`asking`) rather than open unseen behind
+        // it. Refused for not being a tap, the asking waits for the next; once
+        // allowed, the tilt is listened for afresh.
         let asked = false;
         document.addEventListener(
             'click',
             () => {
                 if (asked) return;
                 asked = true;
-                ask.call(DeviceOrientationEvent).then(
+                put = ask.call(DeviceOrientationEvent).then(
                     answer => {
                         if (answer === 'granted') listen();
                     },
@@ -79,8 +95,10 @@ export function watchTilt(signal: AbortSignal): () => Tilt {
                         asked = false;
                     },
                 );
+                // Only this tap waits on it: a phone that never answered would otherwise hold every tap after.
+                setTimeout(() => (put = null));
             },
-            { passive: true, signal },
+            { capture: true, signal },
         );
     }
 
@@ -95,5 +113,5 @@ export function watchTilt(signal: AbortSignal): () => Tilt {
         { passive: true, signal },
     );
 
-    return () => tilt;
+    return hand;
 }

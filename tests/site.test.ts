@@ -80,7 +80,7 @@ test("keeps only what a repository says about itself from GitHub's page", async 
 test('a phrase lets out exactly the letters that opening it adds', async () => {
     // transition.ts asks the browser about reduced motion as it loads.
     (globalThis as { matchMedia?: unknown }).matchMedia ??= () => ({ matches: false });
-    const { arrivals, swoop } = await import('../src/transition.ts');
+    const { arrivals } = await import('../src/transition.ts');
     // The letters the folded phrase already shows stay; only the rest are in the air.
     assert.equal(arrivals('Anya', 'Smirnova Anya (寻寻), writing from UTC+8').join(''), 'Smirnova(寻寻),writingfromUTC+8');
     assert.equal(arrivals('quiet software', 'quiet, deliberate software').join(''), ',deliberate');
@@ -93,8 +93,60 @@ test('a phrase lets out exactly the letters that opening it adds', async () => {
         assert.ok(arrivals(node.label, body).length <= letters(body));
         assert.ok(arrivals(node.label, body).length >= letters(body) - letters(node.label));
     }
-    // A flight starts where the letter was and ends in its place, without overshooting.
-    assert.equal(swoop(0), 0);
-    assert.equal(swoop(1), 1);
-    for (let t = 0; t < 1; t += 0.05) assert.ok(swoop(t) <= swoop(t + 0.05));
+});
+
+test('a letter flies to its place by a way of its own and comes to rest exactly there', async () => {
+    const { flight, timeFor } = await import('../src/flight.ts');
+    // The same numbers every time, so that a failure can be found again.
+    let seed = 7;
+    const chance = (): number => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+    const ways = [
+        [{ x: 60, y: 200 }, { x: 120, y: 200 }],
+        [{ x: 60, y: 60 }, { x: 170, y: 160 }],
+        [{ x: 360, y: 80 }, { x: 60, y: 120 }],
+        [{ x: 80, y: 600 }, { x: 240, y: 70 }],
+        [{ x: 20, y: 40 }, { x: 800, y: 220 }],
+    ] as const;
+    for (const [from, to] of ways) {
+        const way = flight(from, to, { x: 6, y: -4 }, chance);
+        const far = Math.hypot(to.x - from.x, to.y - from.y);
+        // It sets off from where the letter was, at the pace it was drifting, as small and as tilted as it was.
+        assert.deepEqual(way.at(0), { x: from.x, y: from.y, vx: 6, vy: -4, grown: 0, tilt: 1 });
+        // It ends in its place: at rest, full size and upright. And there it stays.
+        const rest = { x: to.x, y: to.y, vx: 0, vy: 0, grown: 1, tilt: 0 };
+        assert.deepEqual(way.at(way.duration), rest);
+        assert.deepEqual(way.at(way.duration + 500), rest);
+
+        // In between it is anything but a straight line at a steady pace.
+        const along = { x: (to.x - from.x) / far, y: (to.y - from.y) / far };
+        let back = 0;
+        let wide = 0;
+        let past = 0;
+        let fastest = 0;
+        for (let ms = 0; ms <= way.duration; ms += 4) {
+            const at = way.at(ms);
+            for (const n of Object.values(at)) assert.ok(Number.isFinite(n));
+            const dx = at.x - from.x;
+            const dy = at.y - from.y;
+            back = Math.max(back, -(dx * along.x + dy * along.y));
+            wide = Math.max(wide, Math.abs(dx * along.y - dy * along.x));
+            fastest = Math.max(fastest, Math.hypot(at.vx, at.vy));
+            if (ms > way.landing) past = Math.max(past, Math.hypot(at.x - to.x, at.y - to.y));
+        }
+        // It draws back before it goes, and swings wide of the straight way there.
+        assert.ok(back > 2, `drew back ${back}`);
+        assert.ok(wide > far * 0.08, `swung ${wide} wide of ${far}`);
+        // At its quickest it goes a good deal faster than it would at a steady pace.
+        assert.ok(fastest > (1.5 * far) / (way.landing / 1000), `fastest ${fastest}`);
+        // It runs past its place, though never far, and has settled soon after.
+        assert.ok(past > 1 && past < 40, `ran ${past} past`);
+        assert.ok(Math.abs(way.landing - timeFor(far)) < 160, `landed at ${way.landing}, not ${timeFor(far)}`);
+        assert.ok(way.duration > way.landing && way.duration <= way.landing + 700);
+    }
+    // A letter already in its place has nowhere to go, and goes nowhere.
+    const still = flight({ x: 5, y: 5 }, { x: 5, y: 5 });
+    for (let ms = 0; ms <= still.duration; ms += 16) {
+        const at = still.at(ms);
+        assert.ok(Math.hypot(at.x - 5, at.y - 5) < 0.5);
+    }
 });

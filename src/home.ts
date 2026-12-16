@@ -132,7 +132,13 @@ function append(template: string, into: Element, values: Record<string, string>)
                 button.setAttribute('aria-expanded', 'false');
                 button.textContent = node.label;
                 button.dataset.node = name;
-                button.addEventListener('click', () => unfold(name, button));
+                button.addEventListener('click', () => {
+                    // A phone that asks before it says how it is held asks at the first tap, in a box over
+                    // the page. The phrase waits until that is answered, so that it isn't opened unseen.
+                    const asking = particles?.asking();
+                    if (asking) void asking.then(() => button.isConnected && unfold(name, button));
+                    else unfold(name, button);
+                });
                 // Pointed at, a phrase lights the letters it is holding back, wherever they have drifted.
                 const point = (): void => particles?.point(name, button.getBoundingClientRect());
                 const unpoint = (): void => particles?.point(null);

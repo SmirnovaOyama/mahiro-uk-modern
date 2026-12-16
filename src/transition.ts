@@ -7,8 +7,9 @@
 //
 // New letters may also be waiting in the air behind the page (particles.ts):
 // one that is flies in from wherever it was drifting, in the colour it had out
-// there, bending towards the word that was tapped, instead of soaking in where
-// it lands.
+// there, by the way flight.ts works out for it, instead of soaking in where it
+// lands. They are sent for in the order they are read, so a phrase arrives as
+// it would be said, from its first word to its last.
 //
 // The real sentence is never taken apart. It is laid out once, in its final
 // shape, and hidden while copies of its letters move in a layer above it,
@@ -17,13 +18,10 @@
 // the very same place, so the last frame and the still page are identical in
 // every browser, line breaks included.
 
-export interface Point {
-    x: number;
-    y: number;
-}
+import type { Flight, Point } from './flight.ts';
 
-/** A letter that was waiting in the air, as it will be at the moment it sets off for the page. */
-export interface Loose extends Point {
+/** A letter that was waiting in the air and has been sent for, as it will be at the moment it sets off. */
+export interface Loose {
     /** Its height as a font size, in pixels. */
     size: number;
     /** How far it is turned, in radians. */
@@ -32,32 +30,59 @@ export interface Loose extends Point {
     color: string;
     /** The colour of the line round it, when it is the page's own colour and would not show without one. */
     rim?: string;
-    /** Which of the air's colours it is in, for the air's own use. */
-    tone?: number;
+    /** When it sets off, in milliseconds from now, and the way it goes then. */
+    delay: number;
+    path: Flight;
 }
 
 /** Where arriving letters may come from. Every place and path is on screen, not in the page. */
 export interface Air {
-    /** Takes one such letter out of the air, to set off `delay` milliseconds from now; null when none is waiting. */
-    take(ch: string, delay: number): Loose | null;
-    /** Told the way each letter then goes (from, bending by, to), so the air can follow it. */
-    flight(from: Point, by: Point, to: Point, delay: number, duration: number, of: Loose): void;
+    /**
+     * Takes one such letter out of the air and sends it to `to`, to be there
+     * `due` milliseconds from now, or as soon after that as it can be; null
+     * when none is waiting.
+     */
+    take(ch: string, to: Point, due: number): Loose | null;
     /**
      * Builds a picture in its place (`to`) out of its own loose pixels, starting
-     * `delay` milliseconds from now and leaning towards `by` on the way. Says how
-     * long from now the last pixel takes to land, or null when it has none of them.
+     * `delay` milliseconds from now. Says how long from now the last pixel takes
+     * to come to rest, or null when it has none of them.
      */
-    build?(to: Point & { width: number; height: number }, by: Point, delay: number): number | null;
+    build?(to: Point & { width: number; height: number }, delay: number): number | null;
 }
 
 /**
- * How far along its way a flying letter is, for how far through its time: it
- * is picked up slowly, crosses the page quickly, and spends the last quarter
- * settling the last twentieth of the way into its place.
+ * The moments a flight is written down at, in milliseconds from its start:
+ * close together where it turns or changes size quickly, as it does on
+ * landing, and further apart where it is only going fast. A tap on a long
+ * phrase sets a hundred of these off at once, and each moment costs a little.
  */
-export const swoop = (t: number): number => 1 - (1 - t ** 1.6) ** 3;
-/** Steps a flight is drawn in: enough that its curve and its pace both read as smooth. */
-const STEPS = 18;
+function moments(path: Flight): number[] {
+    const out: number[] = [];
+    for (let ms = 0; ms < path.duration; ) {
+        out.push(ms);
+        const from = path.at(ms);
+        let step = 64;
+        for (; step > 16; step /= 2) {
+            const half = path.at(ms + step / 2);
+            const to = path.at(ms + step);
+            // How far out a straight line to the next moment would be, half way there. More is let pass the faster it is going, when nobody could tell.
+            const off = Math.hypot(half.x - (from.x + to.x) / 2, half.y - (from.y + to.y) / 2) + Math.abs(half.grown - (from.grown + to.grown) / 2) * 30;
+            if (off < 0.3 + Math.hypot(half.vx, half.vy) * 0.0012) break;
+        }
+        ms += step;
+    }
+    return out;
+}
+
+/** When the first letter sent for lands, in milliseconds from the tap; how long one letter takes to follow another, and how many letters' worth a new word waits; and the longest a whole phrase is said in. */
+const FIRST = 430;
+const BEAT = 9;
+const WORD = 3;
+const SAID_IN = 680;
+/** How far a letter leans the way it is going, in radians at full tilt, and the speed (pixels a second) that takes it most of the way there. */
+const LEAN = 0.3;
+const LEAN_AT = 600;
 /** How far the line round a letter that needs one stands out from it in the air, as a part of its size. */
 export const RIM = 0.035;
 /** That line's whole width on the page, in pixels: half of it shows, outside the letter. */
@@ -334,48 +359,41 @@ export function transition(text: HTMLElement, redraw: () => void, from: DOMRect 
     });
 
     // A letter that was waiting in the air flies in from where it was: small, turned and faint
-    // out there, upright and full size as it lands. Its path bends towards the word that was
-    // tapped, so the letters of a phrase stream to that word and fan out along the line.
+    // out there, upright and full size once it has landed. The air says where it is at each
+    // moment of the way (flight.ts); here that is written down as the frames of one animation.
     const size = parseFloat(font.fontSize) || 1;
-    const fly = (piece: Piece, loose: Loose, delay: number): void => {
-        const tx = piece.x + piece.w / 2;
-        const ty = piece.y + piece.h / 2;
-        const sx = loose.x - origin.left;
-        const sy = loose.y - origin.top;
-        const bx = (sx + tx) / 2 + (ox - (sx + tx) / 2) * 0.6;
-        const by = (sy + ty) / 2 + (oy - (sy + ty) / 2) * 0.6;
-        const far = Math.hypot(sx - tx, sy - ty);
-        const duration = 620 + Math.min(far, 1000) * 0.38;
+    const fly = (piece: Piece, loose: Loose): void => {
+        const { path, delay } = loose;
+        // The way is worked out on screen, where the air is, and drawn here in the page.
+        const tx = piece.x + piece.w / 2 + origin.left;
+        const ty = piece.y + piece.h / 2 + origin.top;
         const small = loose.size / size;
-        // Quick things blur to the eye; this is over by the time it lands.
-        const blur = Math.min(2.4, far / 240) / Math.max(small, 0.3);
         const frames: Keyframe[] = [];
-        for (let k = 0; k <= STEPS; k++) {
-            const t = k / STEPS;
-            const u = swoop(t);
-            const v = 1 - u;
-            const x = v * v * sx + 2 * u * v * bx + u * u * tx - tx;
-            const y = v * v * sy + 2 * u * v * by + u * u * ty - ty;
-            // It stays small for most of the way and grows as it nears the page, like something coming forward.
-            const grown = small + (1 - small) * u ** 3;
+        for (const ms of moments(path)) {
+            const at = path.at(ms);
+            const grown = Math.max(0.05, small + (1 - small) * at.grown);
+            // It leans the way it is going, so on landing it rocks as it runs past its place and comes back.
+            const lean = LEAN * Math.tanh(at.vx / LEAN_AT);
+            // Quick things blur to the eye, and a small copy has to be blurred more to show as much.
+            const blur = Math.min(2, Math.max(0, Math.hypot(at.vx, at.vy) - 140) / 650) / Math.max(grown, 0.3);
             frames.push({
-                offset: t,
-                transform: `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px) rotate(${(loose.angle * v).toFixed(4)}rad) scale(${grown.toFixed(4)})`,
-                opacity: loose.opacity + (1 - loose.opacity) * Math.min(1, u * 2),
-                filter: `blur(${(blur * Math.sin(Math.PI * u) * (1 - u)).toFixed(2)}px)`,
+                offset: ms / path.duration,
+                transform: `translate(${(at.x - tx).toFixed(2)}px, ${(at.y - ty).toFixed(2)}px) rotate(${(loose.angle * at.tilt + lean).toFixed(4)}rad) scale(${grown.toFixed(4)})`,
+                opacity: loose.opacity + (1 - loose.opacity) * Math.min(1, ms / (path.landing * 0.6)),
+                filter: `blur(${blur.toFixed(2)}px)`,
                 // The line round it stays as fine on screen as it was in the air, however large the letter has grown.
                 ...(loose.rim ? { webkitTextStrokeWidth: `${(LINE / grown).toFixed(2)}px` } : {}),
             });
         }
-        frames[STEPS] = { offset: 1, transform: 'none', opacity: 1, filter: 'none', ...(loose.rim ? { webkitTextStrokeWidth: `${LINE}px` } : {}) };
+        frames.push({ offset: 1, transform: 'none', opacity: 1, filter: 'none', ...(loose.rim ? { webkitTextStrokeWidth: `${LINE}px` } : {}) });
         const el = place(piece);
         // Until it sets off it is still out in the air, drawn there; here it waits unseen.
         el.style.opacity = '0';
-        play(el, frames, { duration, delay, easing: 'linear', fill: 'forwards' });
+        play(el, frames, { duration: path.duration, delay, easing: 'linear', fill: 'forwards' });
         // It comes in the colour it had in the air and dries to its own ink once it has landed.
         // A white one on a white page is the line round it until the ink fills it in.
         const drying = 520;
-        const landed = duration / (duration + drying);
+        const landed = path.landing / (path.landing + drying);
         const line = loose.rim || 'transparent';
         if (loose.rim) el.style.paintOrder = 'stroke fill';
         play(
@@ -385,24 +403,37 @@ export function transition(text: HTMLElement, redraw: () => void, from: DOMRect 
                 { color: loose.color, webkitTextStrokeColor: line, offset: landed },
                 { color: piece.color ?? '', webkitTextStrokeColor: 'transparent' },
             ],
-            { duration: duration + drying, delay, easing: 'linear', fill: 'both' },
+            { duration: path.landing + drying, delay, easing: 'linear', fill: 'both' },
         );
-        const onScreen = (x: number, y: number): Point => ({ x: x + origin.left, y: y + origin.top });
-        air?.flight(onScreen(sx, sy), onScreen(bx, by), onScreen(tx, ty), delay, duration, loose);
     };
+
+    // The letters the air has are sent for in the order they are read, so that the phrase is
+    // said from its first word to its last: briskly to begin with, and slowing as it ends.
+    // A new word waits a little longer than a new letter, which is the rhythm of saying it.
+    const due = new Map<number, number>();
+    if (air) {
+        let beat = 0;
+        let last: Piece | null = null;
+        after.forEach((piece, j) => {
+            if (keptNew.has(j) || !piece.ch) return;
+            if (last) beat += piece.y > last.y + last.h / 2 || piece.x - (last.x + last.w) > size * 0.16 ? WORD : 1;
+            due.set(j, beat);
+            last = piece;
+        });
+        const span = Math.min(SAID_IN, beat * BEAT);
+        for (const [j, at] of due) due.set(j, FIRST + span * (1 - (1 - at / (beat || 1)) ** 1.7) + Math.random() * 30);
+    }
 
     // Letters that arrive: they soak in from where you tapped, in terracotta, and dry to ink.
     after.forEach((piece, j) => {
         if (keptNew.has(j)) return;
         if (piece.ch && air) {
-            // The nearer the tap, the sooner it sets off, so the phrase fills outwards from the word that was opened.
-            const delay = 90 + Math.min(distance(piece) * 0.62, 560) + Math.random() * 70;
-            const loose = air.take(piece.ch, delay);
-            if (loose) return fly(piece, loose, delay);
+            const loose = air.take(piece.ch, { x: piece.x + piece.w / 2 + origin.left, y: piece.y + piece.h / 2 + origin.top }, due.get(j) ?? FIRST);
+            if (loose) return fly(piece, loose);
         }
         if (piece.picture && air?.build) {
             // A picture whose pixels were in the air is put together there, behind the page; the picture itself then shows through.
-            const took = air.build({ x: piece.x + origin.left, y: piece.y + origin.top, width: piece.w, height: piece.h }, { x: ox + origin.left, y: oy + origin.top }, 120);
+            const took = air.build({ x: piece.x + origin.left, y: piece.y + origin.top, width: piece.w, height: piece.h }, 120);
             if (took !== null) return play(place(piece), [{ opacity: 0 }, { opacity: 1 }], { duration: 280, delay: Math.max(0, took - 80), easing: 'linear', fill: 'both' });
         }
         // The further from the tap, the more out of focus it starts, as if the ink had further to spread.
