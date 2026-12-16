@@ -3,8 +3,9 @@
 // where they drift like dust in a sunbeam, in light blue, light pink and white:
 // the cat's colours, and the flag's. Point at a phrase and its letters light up
 // wherever they are while the rest dim; open it and they fly in and become the
-// sentence (transition.ts gives each its place), shedding a little dust on the
-// way. When everything has been said, the air is empty.
+// sentence (transition.ts gives each its place and its turn, flight.ts its way
+// there), shedding a little dust as they come. When everything has been said,
+// the air is empty.
 //
 // The air has depth and is never still. Slow currents carry the letters in
 // curves, the near ones faster; and it turns with the phone it is held in, or
@@ -16,7 +17,8 @@
 // sight or there is nothing in the air.
 
 import { watchTilt } from './tilt.ts';
-import { RIM, swoop, type Air, type Loose, type Point } from './transition.ts';
+import { flight, timeFor, type Flight } from './flight.ts';
+import { RIM, type Air, type Loose } from './transition.ts';
 
 /** One square of a picture, loose: where it belongs and how wide it is, as fractions of the picture, and its paint. */
 export interface Pixel {
@@ -70,16 +72,14 @@ interface Mote {
     /** Once taken for the page: when, how it looked then, and when it sets off. */
     leave?: { at: number; t0: number; ramp: number; x: number; y: number; alpha: number; k: number; grow: number };
     /** A pixel flies to its picture here, on the canvas, and waits in place until `end`, when the picture has taken over. */
-    fly?: { t0: number; duration: number; end: number; from: Point; by: Point; to: Point; size: number; cell: number; angle: number };
+    fly?: { t0: number; end: number; path: Flight; size: number; cell: number; angle: number };
 }
 
 /** A letter on its way to the page, followed so that dust can be shed along its path. */
-interface Flight {
-    from: Point;
-    by: Point;
-    to: Point;
+interface Trail {
+    path: Flight;
     t0: number;
-    duration: number;
+    /** Where it was when last looked at. */
     x: number;
     y: number;
     /** How far it has still to go before it sheds its next speck. */
@@ -120,6 +120,8 @@ export interface Particles {
     dismiss(node: string): void;
     /** Forgets the flights still under way, when the sentence is changed again before they land. */
     settle(): void;
+    /** During the tap at which a phone asks its owner whether the page may know how it is held: a promise of the answer. Null otherwise. */
+    asking(): Promise<void> | null;
     stop(): void;
 }
 
@@ -127,9 +129,10 @@ const NONE: Particles = {
     has: () => true,
     release() {},
     point() {},
-    airFor: () => ({ take: () => null, flight() {} }),
+    airFor: () => ({ take: () => null }),
     dismiss() {},
     settle() {},
+    asking: () => null,
     stop() {},
 };
 
@@ -144,6 +147,8 @@ const DRAWN = 24;
 const LIT_GROW = 1.25;
 /** Milliseconds an unwanted letter takes to fade. */
 const FADE = 700;
+/** The least warning a letter is given before it sets off, in milliseconds: long enough to be seen to light up. */
+const LEAD = 50;
 
 /** The air's colours as the stylesheet names them: two stripes of blue and two of pink to each one of white, as on the flag. */
 const TONES = ['--mote-blue', '--mote-pink', '--mote-white'] as const;
@@ -199,7 +204,7 @@ export function mountParticles(text: HTMLElement): Particles {
     let rim = '';
     let font = '';
     const motes: Mote[] = [];
-    const flights: Flight[] = [];
+    const flights: Trail[] = [];
     const dust: Speck[] = [];
     const released = new Set<string>();
     const sprites = new Map<string, Sprite>();
@@ -291,16 +296,16 @@ export function mountParticles(text: HTMLElement): Particles {
         const f = m.fly;
         if (f && now >= f.t0) {
             // A pixel on its way into its picture: shrinking to its square of it, and straightening.
-            const u = swoop(clamp((now - f.t0) / f.duration));
-            const v = 1 - u;
+            const ms = now - f.t0;
+            const at = f.path.at(ms);
             return {
-                x: v * v * f.from.x + 2 * u * v * f.by.x + u * u * f.to.x,
-                y: v * v * f.from.y + 2 * u * v * f.by.y + u * u * f.to.y,
-                alpha: mix(litAlpha(m), 1, Math.min(1, u * 2)),
+                x: at.x,
+                y: at.y,
+                alpha: mix(litAlpha(m), 1, clamp(ms / (f.path.landing * 0.6))),
                 k: 1,
                 grow: 1,
-                size: mix(f.size, f.cell, u ** 2),
-                angle: f.angle * v,
+                size: Math.max(0, mix(f.size, f.cell, at.grown)),
+                angle: f.angle * at.tilt,
             };
         }
         const l = m.leave;
@@ -375,7 +380,7 @@ export function mountParticles(text: HTMLElement): Particles {
         ctx.clearRect(0, 0, width, height);
 
         // The air turns after the hand that holds it: a spring, a little slack, so it arrives late and goes a touch too far.
-        const want = held();
+        const want = hand.tilt();
         lean.vx += ((want.x - lean.x) * 70 - lean.vx * 10) * dt;
         lean.vy += ((want.y - lean.y) * 70 - lean.vy * 10) * dt;
         lean.x += lean.vx * dt;
@@ -385,11 +390,10 @@ export function mountParticles(text: HTMLElement): Particles {
         for (let i = flights.length - 1; i >= 0; i--) {
             const f = flights[i]!;
             if (now < f.t0) continue;
-            const t = clamp((now - f.t0) / f.duration);
-            const u = swoop(t);
-            const v = 1 - u;
-            const x = v * v * f.from.x + 2 * u * v * f.by.x + u * u * f.to.x;
-            const y = v * v * f.from.y + 2 * u * v * f.by.y + u * u * f.to.y;
+            const ms = now - f.t0;
+            const { x, y } = f.path.at(ms);
+            // How much of the way to its place it has had time for.
+            const u = clamp(ms / f.path.landing);
             const step = Math.hypot(x - f.x, y - f.y);
             let left = step;
             while (left >= f.next && step > 0) {
@@ -414,7 +418,8 @@ export function mountParticles(text: HTMLElement): Particles {
             f.next -= left;
             f.x = x;
             f.y = y;
-            if (t >= 1) flights.splice(i, 1);
+            // Once it has reached its place it sheds no more: what is left of the way is only its settling there.
+            if (u >= 1) flights.splice(i, 1);
         }
         for (let i = dust.length - 1; i >= 0; i--) {
             const s = dust[i]!;
@@ -513,7 +518,7 @@ export function mountParticles(text: HTMLElement): Particles {
 
     const away = new AbortController();
     const { signal } = away;
-    const held = watchTilt(signal);
+    const hand = watchTilt(signal);
     addEventListener('resize', resize, { signal });
     addEventListener(
         'pointermove',
@@ -614,30 +619,45 @@ export function mountParticles(text: HTMLElement): Particles {
 
         airFor(node) {
             return {
-                take(ch, delay): Loose | null {
-                    const m = motes.find(m => m.node === node && !m.px && m.ch === ch && !m.leave && !m.gone);
-                    if (!m) return null;
+                take(ch, to, due): Loose | null {
                     const now = performance.now();
-                    // One still inside its phrase sets off from there, out of nothing.
-                    const seen = look(m, now) ?? { x: m.x + m.fx, y: m.y + m.fy, alpha: 0, k: 0, grow: 1 };
-                    m.leave = { at: now + delay, t0: now, ramp: Math.max(1, Math.min(140, delay)), x: seen.x, y: seen.y, alpha: seen.alpha, k: seen.k, grow: seen.grow };
+                    // Of the letters that would do, the one with furthest to come that can still be there in time; failing that, the nearest.
+                    let m: Mote | null = null;
+                    let seen: ReturnType<typeof look> = null;
+                    let time = 0;
+                    let best = -Infinity;
+                    for (const one of motes) {
+                        if (one.node !== node || one.px || one.ch !== ch || one.leave || one.gone) continue;
+                        // One still inside its phrase sets off from there, out of nothing.
+                        const at = look(one, now) ?? { x: one.x + one.fx, y: one.y + one.fy, alpha: 0, k: 0, grow: 1 };
+                        const takes = timeFor(Math.hypot(to.x - at.x, to.y - at.y));
+                        const good = takes <= due - LEAD ? 1e6 + takes : -takes;
+                        if (good <= best) continue;
+                        best = good;
+                        m = one;
+                        seen = at;
+                        time = takes;
+                    }
+                    if (!m || !seen) return null;
+                    const delay = Math.max(LEAD, due - time);
                     const t = delay / 1000;
+                    // It keeps the course it has until then, so where it sets off from is known now.
+                    const path = flight({ x: seen.x + m.vx * t, y: seen.y + m.vy * t }, to, { x: m.vx, y: m.vy });
+                    m.leave = { at: now + delay, t0: now, ramp: Math.min(140, delay), x: seen.x, y: seen.y, alpha: seen.alpha, k: seen.k, grow: seen.grow };
+                    const from = path.at(0);
+                    flights.push({ path, t0: now + delay, x: from.x, y: from.y, next: shed(), tone: m.tone });
+                    start();
                     return {
-                        x: seen.x + m.vx * t,
-                        y: seen.y + m.vy * t,
                         size: m.size * LIT_GROW,
                         angle: angleAt(m, now + delay),
                         opacity: litAlpha(m),
                         color: tones[m.tone] ?? '#fff',
                         rim: m.tone === WHITE ? rim : '',
-                        tone: m.tone,
+                        delay,
+                        path,
                     };
                 },
-                flight(from, by, to, delay, duration, of) {
-                    flights.push({ from, by, to, t0: performance.now() + delay, duration, x: from.x, y: from.y, next: shed(), tone: of.tone ?? tone() });
-                    start();
-                },
-                build(to, by, delay) {
+                build(to, delay) {
                     const own = motes.filter(m => m.node === node && m.px && !m.leave && !m.gone);
                     if (!own.length) return null;
                     const now = performance.now();
@@ -647,23 +667,13 @@ export function mountParticles(text: HTMLElement): Particles {
                         const seen = look(m, now) ?? { x: m.x + m.fx, y: m.y + m.fy, alpha: 0, k: 0, grow: 1 };
                         // They don't all go at once: the picture gathers over a third of a second.
                         const wait = delay + rand(0, 380);
-                        const duration = rand(640, 1000);
                         const t = wait / 1000;
                         const from = { x: seen.x + m.vx * t, y: seen.y + m.vy * t };
                         const end = { x: to.x + px.x * to.width, y: to.y + px.y * to.height };
+                        const path = flight(from, end, { x: m.vx, y: m.vy });
                         m.leave = { at: now + wait, t0: now, ramp: Math.min(140, wait), x: seen.x, y: seen.y, alpha: seen.alpha, k: seen.k, grow: seen.grow };
-                        m.fly = {
-                            t0: now + wait,
-                            duration,
-                            end: 0,
-                            from,
-                            by: { x: (from.x + end.x) / 2 + (by.x - (from.x + end.x) / 2) * 0.6, y: (from.y + end.y) / 2 + (by.y - (from.y + end.y) / 2) * 0.6 },
-                            to: end,
-                            size: m.size * LIT_GROW,
-                            cell: px.w * to.width,
-                            angle: angleAt(m, now + wait),
-                        };
-                        took = Math.max(took, wait + duration);
+                        m.fly = { t0: now + wait, end: 0, path, size: m.size * LIT_GROW, cell: px.w * to.width, angle: angleAt(m, now + wait) };
+                        took = Math.max(took, wait + path.duration);
                     }
                     // Each stays where it landed until the picture itself has faded in over them all.
                     for (const m of own) m.fly!.end = now + took + 260;
@@ -682,6 +692,8 @@ export function mountParticles(text: HTMLElement): Particles {
             flights.length = 0;
             for (let i = motes.length - 1; i >= 0; i--) if (motes[i]!.leave) motes.splice(i, 1);
         },
+
+        asking: hand.asking,
 
         stop() {
             pause();

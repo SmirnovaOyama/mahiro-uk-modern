@@ -20,7 +20,11 @@ The real sentence is never taken apart. It is laid out once in its final shape a
 
 The details are in [`src/transition.ts`](src/transition.ts).
 
-The words the sentence hasn't said yet are already on the page. Each dotted phrase lets the letters it is holding back out into the air behind the sentence, where they drift like dust. Point at a phrase and its letters light up in terracotta wherever they are; open it and they fly in, bending towards the word you tapped, and land as the new words, shedding a little dust on the way. The phrases it uncovers then let their own letters out. The cat arrives the same way, put together from its own loose pixels. When everything has been said the air is empty, and the canvas stops drawing. A tap on the bare page stirs whatever is nearby. All of it is one canvas behind the page ([`src/particles.ts`](src/particles.ts)), left out for visitors who ask for reduced motion; the letters' last frame is still the real text.
+The words the sentence hasn't said yet are already on the page. Each dotted phrase lets the letters it is holding back out into the air behind the sentence, in light blue, light pink and white: the cat's colours, and the flag's. They drift there on slow currents, the near ones larger, clearer and quicker than the far. Tilt a phone and the air turns with it, near letters swinging further than far ones, so that it has depth; on a computer the mouse stands in for the tilt ([`src/tilt.ts`](src/tilt.ts)). Point at a phrase and its letters light up wherever they are, while the rest dim.
+
+Open the phrase and its letters come in, each by a way of its own ([`src/flight.ts`](src/flight.ts)). A letter draws back a little, as a hand does before it throws; it is carried off slowly and then fast, on a curve that bows the same way as every other letter's, so that the phrase wheels in; and it arrives too quickly to stop, runs a little past its place and is pulled back round into it. The letters land in the order they are read, so the phrase is said from its first word to its last, and each dries from its colour to ink where it lands, having shed a little dust on the way. The phrases it uncovers then let their own letters out. The cat arrives the same way, put together from its own loose pixels. When everything has been said the air is empty, and the canvas stops drawing. A tap on the bare page stirs whatever is nearby. All of it is one canvas behind the page ([`src/particles.ts`](src/particles.ts)), left out for visitors who ask for reduced motion; the letters' last frame is still the real text.
+
+Two things are done for phones. An iPhone tells a page how it is held only once its owner has allowed it, and may be asked only at a tap: the first tap asks, and a phrase tapped then waits for the answer before it opens, so that it doesn't open unseen behind the question. And the home page keeps still under a finger: where there is nothing further to scroll to, a drag neither moves the page nor pulls it down to reload.
 
 ## Running it
 
@@ -152,6 +156,9 @@ migrations/           the D1 database's tables
 src/i18n.ts           every word on the page
 src/config.ts         links, email, time zone
 src/transition.ts     the letter-by-letter animation
+src/particles.ts      the air behind the sentence: the letters and pixels it hasn't said yet, on one canvas
+src/flight.ts         the way a letter takes from the air to its place in the sentence
+src/tilt.ts           how the phone is held, or where the mouse is, which turns the air
 src/cat.ts            the pixel cats, ported from the tracker
 src/doodle.ts         hand-drawn icons
 src/icons.ts          Lucide outlines and the GitHub mark
