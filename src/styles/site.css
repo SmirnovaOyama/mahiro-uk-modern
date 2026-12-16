@@ -118,7 +118,7 @@ main {
     padding-block: calc(4.5rem + clamp(var(--space-8), 11svh, var(--space-16))) var(--space-32);
 }
 
-/* Dust in the light behind the sentence (particles.ts). */
+/* The letters not yet in the sentence, adrift behind it (particles.ts). */
 .particles {
     position: fixed;
     inset: 0;

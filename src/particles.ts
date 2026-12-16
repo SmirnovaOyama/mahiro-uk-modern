@@ -1,158 +1,435 @@
-// Dust in the light behind the sentence: a few small specks drifting up the
-// page, stepping aside from the pointer, and a small scatter of terracotta
-// from a phrase as it opens. Drawn on one canvas behind everything; nothing
-// here is needed to read the page, so it is left out for anyone who asks for
-// less motion and stops while the tab is out of sight.
+// The words the sentence hasn't said yet are already in the room. Each dotted
+// phrase lets the letters it is holding back out into the air behind the page,
+// where they drift like dust in a sunbeam. Point at a phrase and its letters
+// light up wherever they are; open it and they fly in and become the sentence
+// (transition.ts gives each its place), shedding a little dust on the way.
+// When everything has been said, the air is empty.
+//
+// One canvas behind the page. Nothing here is needed to read it, so it is left
+// out for anyone who asks for less motion, and it rests while the tab is out of
+// sight or there is nothing in the air.
 
+import { swoop, type Air, type Loose, type Point } from './transition.ts';
+
+/** One square of a picture, loose: where it belongs and how wide it is, as fractions of the picture, and its paint. */
+export interface Pixel {
+    x: number;
+    y: number;
+    w: number;
+    /** A colour, or a `var(--token)` to be read from the page as it is themed now. */
+    color: string;
+}
+
+/** A letter in the air, or one pixel of a picture. */
+interface Mote {
+    ch: string;
+    px?: Pixel;
+    /** The phrase that will take it. */
+    node: string;
+    /** Where it drifts, on screen. */
+    x: number;
+    y: number;
+    vx: number;
+    vy: number;
+    /** The pace it settles back to after the pointer has pushed it. */
+    rise: number;
+    /** Its height as a font size, in pixels: the near ones are larger, clearer and quicker. */
+    size: number;
+    alpha: number;
+    /** It rocks about `tilt` by `rock`, `rate` radians a millisecond, from `phase`. */
+    tilt: number;
+    rock: number;
+    rate: number;
+    phase: number;
+    /** How lit it is by its phrase being pointed at, eased from 0 to 1, and where that phrase was: it leans that way while lit. */
+    lit: number;
+    lx: number;
+    ly: number;
+    /** When it starts coming out of its phrase, how long that takes, and how far from its place it starts. */
+    born: number;
+    span: number;
+    fx: number;
+    fy: number;
+    /** When its phrase didn't want it after all and it began to fade; 0 while it is wanted. */
+    gone: number;
+    /** Once taken for the page: when, how it looked then, and when it sets off. */
+    leave?: { at: number; t0: number; ramp: number; x: number; y: number; alpha: number; k: number; grow: number };
+    /** A pixel flies to its picture here, on the canvas, and waits in place until `end`, when the picture has taken over. */
+    fly?: { t0: number; duration: number; end: number; from: Point; by: Point; to: Point; size: number; cell: number; angle: number };
+}
+
+/** A letter on its way to the page, followed so that dust can be shed along its path. */
+interface Flight {
+    from: Point;
+    by: Point;
+    to: Point;
+    t0: number;
+    duration: number;
+    x: number;
+    y: number;
+    /** How far it has still to go before it sheds its next speck. */
+    next: number;
+}
+
+/** A speck of the dust a flying letter sheds. */
 interface Speck {
     x: number;
     y: number;
     vx: number;
     vy: number;
     r: number;
-    /** Its strongest opacity. */
     a: number;
-    /** Where it is in its slow sway and shimmer. */
-    phase: number;
-    /** Terracotta rather than ink. */
-    warm: boolean;
-    /** For a speck thrown from a phrase: seconds lived and seconds allowed. Drifting dust has none. */
-    age?: number;
-    life?: number;
+    age: number;
+    life: number;
+}
+
+interface Sprite {
+    image: HTMLCanvasElement;
+    w: number;
+    h: number;
 }
 
 export interface Particles {
-    /** A scatter from the place a phrase opened. */
-    burst(from: DOMRect): void;
+    /** Whether a phrase's letters have been let out already. */
+    has(node: string): boolean;
+    /** Lets a phrase's letters out into the air, from the phrase itself, `after` milliseconds from now; and the pixels of its picture, if it has one. */
+    release(node: string, letters: string[], from: DOMRect, after?: number, pixels?: Pixel[]): void;
+    /** Lights the letters of the phrase being pointed at, and leans them towards it; null when nothing is. */
+    point(node: string | null, at?: DOMRect): void;
+    /** The air as a phrase being opened draws on it: only its own letters answer. */
+    airFor(node: string): Air;
+    /** Lets go of the letters a phrase turned out not to need. */
+    dismiss(node: string): void;
+    /** Forgets the flights still under way, when the sentence is changed again before they land. */
+    settle(): void;
     stop(): void;
 }
 
-const NONE: Particles = { burst() {}, stop() {} };
-const TAU = Math.PI * 2;
-/** How near the pointer has to come before the dust moves away. */
-const REACH = 110;
+const NONE: Particles = {
+    has: () => true,
+    release() {},
+    point() {},
+    airFor: () => ({ take: () => null, flight() {} }),
+    dismiss() {},
+    settle() {},
+    stop() {},
+};
 
-export function mountParticles(): Particles {
+const TAU = Math.PI * 2;
+/** How near the pointer has to come before the letters notice it. */
+const REACH = 120;
+/** How far a tap on the bare page is felt. */
+const STIR = 240;
+/** The size letters are drawn at once and kept, to be scaled as they are needed. */
+const DRAWN = 24;
+/** A lit letter is this much larger than it drifts. */
+const LIT_GROW = 1.25;
+/** Milliseconds an unwanted letter takes to fade. */
+const FADE = 700;
+
+const rand = (min: number, max: number): number => min + Math.random() * (max - min);
+const clamp = (n: number): number => Math.min(1, Math.max(0, n));
+const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
+const easeOut = (t: number): number => 1 - (1 - t) ** 4;
+/** Pixels a flying letter travels between specks of dust: never the same twice, or the dust reads as a dotted line. */
+const shed = (): number => rand(5, 24);
+
+export function mountParticles(text: HTMLElement): Particles {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return NONE;
     const canvas = document.createElement('canvas');
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return NONE;
+    const found = canvas.getContext('2d');
+    if (!found) return NONE;
+    const ctx: CanvasRenderingContext2D = found;
     canvas.className = 'particles';
     canvas.setAttribute('aria-hidden', 'true');
     document.body.prepend(canvas);
 
     let width = 0;
     let height = 0;
-    let warm = '';
+    let ratio = 1;
     let ink = '';
+    let warm = '';
+    let font = '';
+    const motes: Mote[] = [];
+    const flights: Flight[] = [];
     const dust: Speck[] = [];
-    const sparks: Speck[] = [];
+    const released = new Set<string>();
+    const sprites = new Map<string, Sprite>();
+    /** Each pixel's paint as the page is themed now. */
+    const paints = new Map<string, string>();
     const pointer = { x: -1e4, y: -1e4 };
+    let pointed: { node: string; x: number; y: number } | null = null;
 
-    const rand = (min: number, max: number): number => min + Math.random() * (max - min);
+    // ── how a letter looks ─────────────────────────────────────────────
 
-    const speck = (anywhere: boolean): Speck => ({
-        x: rand(0, width),
-        y: anywhere ? rand(0, height) : height + 8,
-        vx: rand(-3, 3),
-        vy: rand(-11, -4),
-        r: rand(0.8, 2.4),
-        a: rand(0.25, 0.7),
-        phase: rand(0, TAU),
-        warm: Math.random() < 0.45,
-    });
-
-    const colours = (): void => {
-        const style = getComputedStyle(document.documentElement);
-        warm = style.getPropertyValue('--illustration-line').trim() || '#c97a5d';
-        ink = style.getPropertyValue('--text-muted').trim() || '#777';
+    /**
+     * A letter drawn once, in one colour, and kept: hundreds are shown every
+     * frame, and setting type that often is what makes a phone stutter.
+     */
+    const sprite = (ch: string, color: string): Sprite => {
+        const key = `${color}\n${ch}`;
+        let made = sprites.get(key);
+        if (made) return made;
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.font = font;
+        const m = ctx.measureText(ch);
+        ctx.restore();
+        // The letter's own box, as the page measures it: as wide as its advance, as tall as its font.
+        const ascent = m.fontBoundingBoxAscent ?? DRAWN * 0.95;
+        const descent = m.fontBoundingBoxDescent ?? DRAWN * 0.25;
+        const pad = 4;
+        const w = Math.max(1, m.width) + pad * 2;
+        const h = ascent + descent + pad * 2;
+        const image = document.createElement('canvas');
+        image.width = Math.ceil(w * ratio);
+        image.height = Math.ceil(h * ratio);
+        const pen = image.getContext('2d')!;
+        pen.scale(ratio, ratio);
+        pen.font = font;
+        pen.fillStyle = color;
+        pen.textAlign = 'center';
+        pen.textBaseline = 'alphabetic';
+        pen.fillText(ch, w / 2, pad + ascent);
+        made = { image, w, h };
+        sprites.set(key, made);
+        return made;
     };
 
+    const colours = (): void => {
+        const style = getComputedStyle(text);
+        const nextInk = style.getPropertyValue('--text-muted').trim() || '#777';
+        const nextWarm = style.getPropertyValue('--accent-ink').trim() || '#b5654a';
+        const nextFont = `${style.fontStyle} ${style.fontWeight} ${DRAWN}px ${style.fontFamily}`;
+        if (nextInk === ink && nextWarm === warm && nextFont === font) return;
+        ink = nextInk;
+        warm = nextWarm;
+        font = nextFont;
+        sprites.clear();
+        paints.clear();
+    };
+
+    const paint = (color: string): string => {
+        let made = paints.get(color);
+        if (made === undefined) {
+            const token = /^var\((--[\w-]+)\)$/.exec(color)?.[1];
+            made = token ? getComputedStyle(text).getPropertyValue(token).trim() || ink : color;
+            paints.set(color, made);
+        }
+        return made;
+    };
+
+    const litAlpha = (m: Mote): number => Math.min(0.95, m.alpha * 1.5 + 0.3);
+    const angleAt = (m: Mote, at: number): number => m.tilt + m.rock * Math.sin(m.phase + at * m.rate);
+
+    /** How a letter is to be drawn at this moment: where, how opaque, how lit (0 ink to 1 terracotta), how much enlarged. */
+    const look = (m: Mote, now: number): { x: number; y: number; alpha: number; k: number; grow: number; size?: number; angle?: number } | null => {
+        const f = m.fly;
+        if (f && now >= f.t0) {
+            // A pixel on its way into its picture: shrinking to its square of it, and straightening.
+            const u = swoop(clamp((now - f.t0) / f.duration));
+            const v = 1 - u;
+            return {
+                x: v * v * f.from.x + 2 * u * v * f.by.x + u * u * f.to.x,
+                y: v * v * f.from.y + 2 * u * v * f.by.y + u * u * f.to.y,
+                alpha: mix(litAlpha(m), 1, Math.min(1, u * 2)),
+                k: 1,
+                grow: 1,
+                size: mix(f.size, f.cell, u ** 2),
+                angle: f.angle * v,
+            };
+        }
+        const l = m.leave;
+        if (l) {
+            // Taken for the page: it keeps the course it had and lights up, so where it will be when it sets off is known ahead.
+            const p = clamp((now - l.t0) / l.ramp);
+            const t = (now - l.t0) / 1000;
+            return { x: l.x + m.vx * t, y: l.y + m.vy * t, alpha: mix(l.alpha, litAlpha(m), p), k: mix(l.k, 1, p), grow: mix(l.grow, LIT_GROW, p) };
+        }
+        const age = now - m.born;
+        if (age <= 0) return null;
+        const out = easeOut(clamp(age / m.span));
+        let x = m.x + m.fx * (1 - out);
+        let y = m.y + m.fy * (1 - out);
+        if (m.lit > 0.001) {
+            // Leaning towards the phrase that wants it, as far as a letter's width.
+            const dx = m.lx - x;
+            const dy = m.ly - y;
+            const d = Math.hypot(dx, dy) || 1;
+            const lean = Math.min(16, d * 0.2) * m.lit;
+            x += (dx / d) * lean;
+            y += (dy / d) * lean;
+        }
+        const near = clamp(1 - Math.hypot(x - pointer.x, y - pointer.y) / REACH);
+        const k = Math.max(m.lit, near * near);
+        const fade = m.gone ? 1 - clamp((now - m.gone) / FADE) : 1;
+        return { x, y, alpha: mix(m.alpha, litAlpha(m), k) * clamp(age / 450) * fade, k, grow: mix(1, LIT_GROW, k) };
+    };
+
+    // ── every frame ────────────────────────────────────────────────────
+
     const resize = (): void => {
-        const ratio = Math.min(devicePixelRatio || 1, 2);
+        const was = { width, height };
+        ratio = Math.min(devicePixelRatio || 1, 2);
         width = innerWidth;
         height = innerHeight;
         canvas.width = Math.round(width * ratio);
         canvas.height = Math.round(height * ratio);
-        ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-        // A speck for about every 125 by 125 pixels of page, and never a crowd.
-        const wanted = Math.min(110, Math.round((width * height) / 16_000));
-        while (dust.length < wanted) dust.push(speck(true));
-        dust.length = wanted;
+        sprites.clear();
+        if (was.width && was.height) {
+            for (const m of motes) {
+                m.x *= width / was.width;
+                m.y *= height / was.height;
+            }
+        }
     };
 
     let frame = 0;
     let last = 0;
-    let sinceColours = 1;
+    let sinceColours = 0;
 
-    const draw = (now: number): void => {
-        frame = requestAnimationFrame(draw);
+    const draw = (): void => {
+        frame = 0;
+        // The one clock everything here is timed by, the same one a letter is taken against.
+        const now = performance.now();
         // A tab coming back from the background would otherwise leap a long way at once.
         const dt = Math.min((now - last) / 1000 || 0, 0.05);
         last = now;
-        // The theme can change under the page at any moment; ask again once a second.
-        if ((sinceColours += dt) >= 1) {
+        // The theme can change under the page at any moment; ask again a few times a second.
+        if ((sinceColours += dt) >= 0.3) {
             sinceColours = 0;
             colours();
         }
+        ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
         ctx.clearRect(0, 0, width, height);
 
-        for (let i = 0; i < dust.length; i++) {
-            const s = dust[i]!;
-            s.phase += dt * 0.6;
-            const dx = s.x - pointer.x;
-            const dy = s.y - pointer.y;
-            const d2 = dx * dx + dy * dy;
-            if (d2 < REACH * REACH && d2 > 0.01) {
-                const d = Math.sqrt(d2);
-                const push = (1 - d / REACH) * 260 * dt;
-                s.vx += (dx / d) * push;
-                s.vy += (dy / d) * push;
+        // The dust shed by letters on their way in.
+        for (let i = flights.length - 1; i >= 0; i--) {
+            const f = flights[i]!;
+            if (now < f.t0) continue;
+            const t = clamp((now - f.t0) / f.duration);
+            const u = swoop(t);
+            const v = 1 - u;
+            const x = v * v * f.from.x + 2 * u * v * f.by.x + u * u * f.to.x;
+            const y = v * v * f.from.y + 2 * u * v * f.by.y + u * u * f.to.y;
+            const step = Math.hypot(x - f.x, y - f.y);
+            let left = step;
+            while (left >= f.next && step > 0) {
+                left -= f.next;
+                f.next = shed();
+                // Somewhere along the stretch just covered, and nearly still: dust is left behind, not thrown.
+                const back = left / step;
+                dust.push({
+                    x: x - (x - f.x) * back + rand(-3, 3),
+                    y: y - (y - f.y) * back + rand(-3, 3),
+                    vx: rand(-9, 9),
+                    vy: rand(-14, 4),
+                    r: rand(0.5, 1.5),
+                    // Thinner as it nears the page, so the sentence is never dusty.
+                    a: rand(0.4, 0.9) * (1 - u * 0.6),
+                    age: 0,
+                    life: rand(0.45, 1.2),
+                });
             }
-            // Whatever pushed it, it settles back to a slow rise.
-            s.vx += (Math.sin(s.phase) * 4 - s.vx) * dt * 1.5;
-            s.vy += (-7 - s.vy) * dt * 0.8;
-            s.x += s.vx * dt;
-            s.y += s.vy * dt;
-            if (s.y < -8 || s.x < -8 || s.x > width + 8) dust[i] = speck(false);
-            ctx.globalAlpha = s.a * (0.7 + 0.3 * Math.sin(s.phase * 1.7));
-            ctx.fillStyle = s.warm ? warm : ink;
-            ctx.beginPath();
-            ctx.arc(s.x, s.y, s.r, 0, TAU);
-            ctx.fill();
+            f.next -= left;
+            f.x = x;
+            f.y = y;
+            if (t >= 1) flights.splice(i, 1);
         }
-
-        for (let i = sparks.length - 1; i >= 0; i--) {
-            const s = sparks[i]!;
-            s.age! += dt;
-            if (s.age! >= s.life!) {
-                sparks.splice(i, 1);
+        ctx.fillStyle = warm;
+        for (let i = dust.length - 1; i >= 0; i--) {
+            const s = dust[i]!;
+            s.age += dt;
+            if (s.age >= s.life) {
+                dust.splice(i, 1);
                 continue;
             }
-            // Thrown fast, slowed by the air, then falling a little, like something light.
-            const drag = Math.exp(-dt * 2.6);
+            const drag = Math.exp(-dt * 2.2);
             s.vx *= drag;
-            s.vy = s.vy * drag + 60 * dt;
+            s.vy *= drag;
             s.x += s.vx * dt;
             s.y += s.vy * dt;
-            const left = 1 - s.age! / s.life!;
-            ctx.globalAlpha = s.a * left * left;
-            ctx.fillStyle = s.warm ? warm : ink;
-            ctx.beginPath();
-            ctx.arc(s.x, s.y, s.r * (0.5 + 0.5 * left), 0, TAU);
-            ctx.fill();
+            const left = 1 - s.age / s.life;
+            ctx.globalAlpha = s.a * left;
+            // At this size a square is a dot, and a good deal cheaper to draw.
+            ctx.fillRect(s.x - s.r, s.y - s.r, s.r * 2, s.r * 2);
+        }
+
+        // The letters.
+        for (let i = motes.length - 1; i >= 0; i--) {
+            const m = motes[i]!;
+            // A moment's overlap with the copy that takes over on the page, so the letter is never missing for a frame.
+            if (m.fly ? now >= m.fly.end : (m.leave && now >= m.leave.at + 18) || (m.gone && now >= m.gone + FADE)) {
+                motes.splice(i, 1);
+                continue;
+            }
+            if (!m.leave && now > m.born) {
+                const lit = pointed?.node === m.node && !m.gone ? 1 : 0;
+                if (lit && pointed) {
+                    m.lx = pointed.x;
+                    m.ly = pointed.y;
+                }
+                m.lit += (lit - m.lit) * Math.min(1, dt * 9);
+                const dx = m.x - pointer.x;
+                const dy = m.y - pointer.y;
+                const d2 = dx * dx + dy * dy;
+                if (d2 < REACH * REACH && d2 > 0.01) {
+                    const d = Math.sqrt(d2);
+                    const push = (1 - d / REACH) * 180 * dt;
+                    m.vx += (dx / d) * push;
+                    m.vy += (dy / d) * push;
+                }
+                // Whatever pushed it, it settles back to a slow rise with a little sway.
+                m.vx += (Math.sin(m.phase + now * 0.0004) * 5 - m.vx) * dt * 1.4;
+                m.vy += (m.rise - m.vy) * dt * 0.9;
+                m.x += m.vx * dt;
+                m.y += m.vy * dt;
+                // Off one edge, back on at the other: the letter is still owed to its phrase.
+                if (m.y < -24) {
+                    m.y = height + 24;
+                    m.x = rand(0, width);
+                } else if (m.x < -24) m.x = width + 24;
+                else if (m.x > width + 24) m.x = -24;
+            }
+            const at = look(m, now);
+            if (!at || at.alpha <= 0.004) continue;
+            const s = m.px ? (at.size ?? m.size * at.grow) : (m.size * at.grow) / DRAWN;
+            const angle = at.angle ?? angleAt(m, now);
+            const cos = Math.cos(angle) * s * ratio;
+            const sin = Math.sin(angle) * s * ratio;
+            ctx.setTransform(cos, sin, -sin, cos, at.x * ratio, at.y * ratio);
+            if (m.px) {
+                // A pixel keeps its own paint; lit, it only shows more clearly.
+                ctx.globalAlpha = at.alpha;
+                ctx.fillStyle = paint(m.px.color);
+                ctx.fillRect(-0.5, -0.5, 1, 1);
+                continue;
+            }
+            if (at.k < 0.99) {
+                const cold = sprite(m.ch, ink);
+                ctx.globalAlpha = at.alpha * (1 - at.k);
+                ctx.drawImage(cold.image, -cold.w / 2, -cold.h / 2, cold.w, cold.h);
+            }
+            if (at.k > 0.01) {
+                const hot = sprite(m.ch, warm);
+                ctx.globalAlpha = at.alpha * at.k;
+                ctx.drawImage(hot.image, -hot.w / 2, -hot.h / 2, hot.w, hot.h);
+            }
         }
         ctx.globalAlpha = 1;
+        // With nothing left in the air there is nothing to draw, and no reason to keep waking up.
+        if (motes.length || flights.length || dust.length) start();
     };
 
     const start = (): void => {
-        if (frame) return;
-        last = performance.now();
+        if (frame || document.hidden) return;
+        if (!last) last = performance.now();
         frame = requestAnimationFrame(draw);
     };
     const pause = (): void => {
         cancelAnimationFrame(frame);
         frame = 0;
+        last = 0;
     };
 
     const away = new AbortController();
@@ -166,38 +443,159 @@ export function mountParticles(): Particles {
         },
         { passive: true, signal },
     );
-    // A finger lifted, or a pointer gone from the window, is no longer in the dust's way.
+    // A tap on the bare page stirs the air: the letters near it scatter, and a little dust goes up.
+    addEventListener(
+        'pointerdown',
+        e => {
+            if (!motes.length || (e.target as Element).closest?.('a, button, [role="dialog"]')) return;
+            for (const m of motes) {
+                if (m.leave) continue;
+                const dx = m.x - e.clientX;
+                const dy = m.y - e.clientY;
+                const d = Math.hypot(dx, dy) || 1;
+                if (d > STIR) continue;
+                const push = (1 - d / STIR) ** 2 * 260;
+                m.vx += (dx / d) * push;
+                m.vy += (dy / d) * push;
+            }
+            for (let i = 0; i < 14; i++) {
+                const angle = rand(0, TAU);
+                const speed = rand(20, 110);
+                dust.push({ x: e.clientX, y: e.clientY, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed - 10, r: rand(0.5, 1.4), a: rand(0.35, 0.8), age: 0, life: rand(0.4, 0.9) });
+            }
+            start();
+        },
+        { passive: true, signal },
+    );
+    // A finger lifted, or a pointer gone from the window, is no longer among the letters.
     const gone = (): void => void (pointer.x = pointer.y = -1e4);
     addEventListener('pointerup', e => e.pointerType !== 'mouse' && gone(), { passive: true, signal });
+    addEventListener('pointercancel', gone, { passive: true, signal });
     document.documentElement.addEventListener('pointerleave', gone, { signal });
     document.addEventListener('visibilitychange', () => (document.hidden ? pause() : start()), { signal });
 
-    colours();
     resize();
-    if (!document.hidden) start();
+    colours();
 
     return {
-        burst(from) {
-            const cx = from.left + from.width / 2;
-            const cy = from.top + from.height / 2;
-            for (let i = 0; i < 30; i++) {
-                const angle = rand(0, TAU);
-                const speed = rand(60, 300);
-                sparks.push({
-                    // From anywhere along the phrase, not one point in its middle.
-                    x: cx + rand(-0.5, 0.5) * from.width,
-                    y: cy + rand(-0.3, 0.3) * from.height,
-                    vx: Math.cos(angle) * speed,
-                    vy: Math.sin(angle) * speed * 0.7 - 50,
-                    r: rand(1, 2.8),
-                    a: rand(0.55, 0.95),
-                    phase: 0,
-                    warm: Math.random() < 0.85,
-                    age: 0,
-                    life: rand(0.7, 1.4),
+        has: node => released.has(node),
+
+        release(node, letters, from, after = 0, pixels = []) {
+            released.add(node);
+            const now = performance.now();
+            // A phone's page is small; its letters are too, so the air never crowds the sentence.
+            const phone = width < 640;
+            const [small, large] = phone ? [7, 13] : [8, 17];
+            const loose = (ch: string, px?: Pixel): void => {
+                // How near it floats: the near ones are larger, clearer and quicker.
+                const near = Math.random() ** 1.6;
+                const x = rand(0, width);
+                const y = rand(0, height);
+                const rise = -(3 + near * 8);
+                motes.push({
+                    ch,
+                    px,
+                    node,
+                    x,
+                    y,
+                    vx: 0,
+                    vy: rise,
+                    rise,
+                    // A loose pixel is a speck beside a letter, though larger than it will be in its picture.
+                    size: px ? mix(phone ? 2 : 2.4, phone ? 4 : 5, near) : mix(small, large, near),
+                    alpha: px ? mix(0.35, 0.75, near) : mix(0.22, 0.62, near),
+                    tilt: px ? rand(-0.8, 0.8) : rand(-0.5, 0.5),
+                    rock: rand(0.15, 0.5),
+                    rate: rand(0.0003, 0.0009),
+                    phase: rand(0, TAU),
+                    lit: 0,
+                    lx: 0,
+                    ly: 0,
+                    born: now + after + rand(0, 650),
+                    span: rand(1700, 2900),
+                    fx: from.left + rand(0.1, 0.9) * from.width - x,
+                    fy: from.top + rand(0.3, 0.7) * from.height - y,
+                    gone: 0,
                 });
-            }
+            };
+            for (const ch of letters) loose(ch);
+            for (const px of pixels) loose('', px);
+            start();
         },
+
+        point(node, at) {
+            pointed = node && at ? { node, x: at.left + at.width / 2, y: at.top + at.height / 2 } : null;
+        },
+
+        airFor(node) {
+            return {
+                take(ch, delay): Loose | null {
+                    const m = motes.find(m => m.node === node && !m.px && m.ch === ch && !m.leave && !m.gone);
+                    if (!m) return null;
+                    const now = performance.now();
+                    // One still inside its phrase sets off from there, out of nothing.
+                    const seen = look(m, now) ?? { x: m.x + m.fx, y: m.y + m.fy, alpha: 0, k: 0, grow: 1 };
+                    m.leave = { at: now + delay, t0: now, ramp: Math.max(1, Math.min(140, delay)), x: seen.x, y: seen.y, alpha: seen.alpha, k: seen.k, grow: seen.grow };
+                    const t = delay / 1000;
+                    return {
+                        x: seen.x + m.vx * t,
+                        y: seen.y + m.vy * t,
+                        size: m.size * LIT_GROW,
+                        angle: angleAt(m, now + delay),
+                        opacity: litAlpha(m),
+                        color: warm,
+                    };
+                },
+                flight(from, by, to, delay, duration) {
+                    flights.push({ from, by, to, t0: performance.now() + delay, duration, x: from.x, y: from.y, next: shed() });
+                    start();
+                },
+                build(to, by, delay) {
+                    const own = motes.filter(m => m.node === node && m.px && !m.leave && !m.gone);
+                    if (!own.length) return null;
+                    const now = performance.now();
+                    let took = 0;
+                    for (const m of own) {
+                        const px = m.px!;
+                        const seen = look(m, now) ?? { x: m.x + m.fx, y: m.y + m.fy, alpha: 0, k: 0, grow: 1 };
+                        // They don't all go at once: the picture gathers over a third of a second.
+                        const wait = delay + rand(0, 380);
+                        const duration = rand(640, 1000);
+                        const t = wait / 1000;
+                        const from = { x: seen.x + m.vx * t, y: seen.y + m.vy * t };
+                        const end = { x: to.x + px.x * to.width, y: to.y + px.y * to.height };
+                        m.leave = { at: now + wait, t0: now, ramp: Math.min(140, wait), x: seen.x, y: seen.y, alpha: seen.alpha, k: seen.k, grow: seen.grow };
+                        m.fly = {
+                            t0: now + wait,
+                            duration,
+                            end: 0,
+                            from,
+                            by: { x: (from.x + end.x) / 2 + (by.x - (from.x + end.x) / 2) * 0.6, y: (from.y + end.y) / 2 + (by.y - (from.y + end.y) / 2) * 0.6 },
+                            to: end,
+                            size: m.size * LIT_GROW,
+                            cell: px.w * to.width,
+                            angle: angleAt(m, now + wait),
+                        };
+                        took = Math.max(took, wait + duration);
+                    }
+                    // Each stays where it landed until the picture itself has faded in over them all.
+                    for (const m of own) m.fly!.end = now + took + 260;
+                    start();
+                    return took;
+                },
+            };
+        },
+
+        dismiss(node) {
+            const now = performance.now();
+            for (const m of motes) if (m.node === node && !m.leave && !m.gone) m.gone = now;
+        },
+
+        settle() {
+            flights.length = 0;
+            for (let i = motes.length - 1; i >= 0; i--) if (motes[i]!.leave) motes.splice(i, 1);
+        },
+
         stop() {
             pause();
             away.abort();
