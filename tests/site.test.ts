@@ -131,16 +131,18 @@ test('a letter flies to its place by a way of its own and comes to rest exactly 
             back = Math.max(back, -(dx * along.x + dy * along.y));
             wide = Math.max(wide, Math.abs(dx * along.y - dy * along.x));
             fastest = Math.max(fastest, Math.hypot(at.vx, at.vy));
-            if (ms > way.landing) past = Math.max(past, Math.hypot(at.x - to.x, at.y - to.y));
+            // How far beyond its place it is, along the way it comes in from.
+            if (ms > way.landing * 0.7) past = Math.max(past, ((at.x - to.x) * (to.x - from.x) + (at.y - to.y) * (to.y - from.y)) / far);
+            assert.ok(at.grown <= 1.001, `grew to ${at.grown}`);
         }
         // It draws back before it goes, and swings wide of the straight way there.
         assert.ok(back > 2, `drew back ${back}`);
         assert.ok(wide > far * 0.08, `swung ${wide} wide of ${far}`);
         // At its quickest it goes a good deal faster than it would at a steady pace.
         assert.ok(fastest > (1.5 * far) / (way.landing / 1000), `fastest ${fastest}`);
-        // It runs past its place, though never far, and has settled soon after.
-        assert.ok(past > 1 && past < 40, `ran ${past} past`);
-        assert.ok(Math.abs(way.landing - timeFor(far)) < 160, `landed at ${way.landing}, not ${timeFor(far)}`);
+        // It slows into its place and stops there: it never runs past it and comes back, and it never grows larger than it will be.
+        assert.ok(past < 0.3, `ran ${past} past`);
+        assert.ok(Math.abs(way.landing - timeFor(far)) < 60, `landed at ${way.landing}, not ${timeFor(far)}`);
         assert.ok(way.duration > way.landing && way.duration <= way.landing + 700);
     }
     // A letter already in its place has nowhere to go, and goes nowhere.

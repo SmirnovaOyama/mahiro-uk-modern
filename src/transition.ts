@@ -76,7 +76,7 @@ function moments(path: Flight): number[] {
 }
 
 /** When the first letter sent for lands, in milliseconds from the tap; how long one letter takes to follow another, and how many letters' worth a new word waits; and the longest a whole phrase is said in. */
-const FIRST = 430;
+const FIRST = 600;
 const BEAT = 9;
 const WORD = 3;
 const SAID_IN = 680;
@@ -372,7 +372,7 @@ export function transition(text: HTMLElement, redraw: () => void, from: DOMRect 
         for (const ms of moments(path)) {
             const at = path.at(ms);
             const grown = Math.max(0.05, small + (1 - small) * at.grown);
-            // It leans the way it is going, so on landing it rocks as it runs past its place and comes back.
+            // It leans the way it is going, and straightens as it slows into its place.
             const lean = LEAN * Math.tanh(at.vx / LEAN_AT);
             // Quick things blur to the eye, and a small copy has to be blurred more to show as much.
             const blur = Math.min(2, Math.max(0, Math.hypot(at.vx, at.vy) - 140) / 650) / Math.max(grown, 0.3);
